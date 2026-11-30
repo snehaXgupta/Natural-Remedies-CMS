@@ -22,6 +22,7 @@ import {
   ShieldCheck,
   ShieldAlert,
   BarChart3,
+  PieChart,
   Filter,
   Pencil,
   RotateCw,
@@ -1265,8 +1266,7 @@ export function ReportsPage() {
       );
       if (match) {
         setActiveReport(match);
-        const isStageWise = match.id === 'rep-33' || (match.name && match.name.toLowerCase().includes('stage wise overview'));
-        setShowChart(Boolean(isStageWise));
+        setShowChart(false);
       }
     }
   }, [reportParamId, reports]);
@@ -1274,13 +1274,13 @@ export function ReportsPage() {
   const handleBackToReports = () => {
     setActiveReport(null);
     setIsBuilderMode(false);
+    setShowChart(false);
     setSearchParams({});
   };
 
   const handleSelectReport = (rep) => {
     setActiveReport(rep);
-    const isStageWise = rep?.id === 'rep-33' || (rep?.name && rep?.name.toLowerCase().includes('stage wise overview'));
-    setShowChart(Boolean(isStageWise));
+    setShowChart(false);
     if (rep?.id) {
       setSearchParams({ reportId: rep.id });
     }
@@ -1312,7 +1312,7 @@ export function ReportsPage() {
   const [sortField, setSortField] = useState('name');
   const [sortAsc, setSortAsc] = useState(true);
   const [dbComplaints, setDbComplaints] = useState([]);
-  const [showChart, setShowChart] = useState(true);
+  const [showChart, setShowChart] = useState(false);
 
   const [toggles, setToggles] = useState({
     rowCounts: false,
@@ -3115,26 +3115,76 @@ export function ReportsPage() {
       activeReport.id === 'rep-33' ||
       (activeReport.name || '').toLowerCase().includes('stage wise overview');
 
-    const chartData = (() => {
-      // ONLY Complaint Stage wise Overview has a chart (removed from all other reports)
-      if (!isStageWiseOverview) return null;
+    const chartInfo = (() => {
+      // 1. Stage Wise Overview Report
+      if (isStageWiseOverview) {
+        const counts = { D2: 0, D3: 0, D4: 0, Closed: 0 };
+        dbComplaints.forEach((c) => {
+          const s = (c.stage || '').toUpperCase();
+          const status = (c.status || '').toUpperCase();
+          if (s === 'CLOSED' || status === 'CLOSED' || c.isClosed) {
+            counts.Closed++;
+          } else if (s === 'D2') {
+            counts.D2++;
+          } else if (s === 'D3') {
+            counts.D3++;
+          } else if (s === 'D4') {
+            counts.D4++;
+          }
+        });
+        const order = ['D2', 'D3', 'D4', 'Closed'];
+        return {
+          data: order.map((k) => ({ label: k, count: counts[k] || 0 })),
+          groupLabel: 'Stage',
+          chartType: 'vertical',
+        };
+      }
 
-      const counts = { D2: 0, D3: 0, D4: 0, Closed: 0 };
-      dbComplaints.forEach((c) => {
-        const s = (c.stage || '').toUpperCase();
-        const status = (c.status || '').toUpperCase();
-        if (s === 'CLOSED' || status === 'CLOSED' || c.isClosed) {
-          counts.Closed++;
-        } else if (s === 'D2') {
-          counts.D2++;
-        } else if (s === 'D3') {
-          counts.D3++;
-        } else if (s === 'D4') {
-          counts.D4++;
-        }
+      // 2. Grouped Reports: Aggregate based on the report's primary grouping field
+      if (groupFieldIds && groupFieldIds.length > 0) {
+        const primaryG = groupFieldIds[0];
+        const counts = {};
+        displayRows.forEach((r) => {
+          const raw = r[primaryG];
+          const label =
+            raw === null || raw === undefined || String(raw).trim() === ''
+              ? 'Unassigned'
+              : String(raw).trim();
+          counts[label] = (counts[label] || 0) + 1;
+        });
+        const fieldDef = AVAILABLE_GROUP_FIELDS.find((f) => f.id === primaryG);
+        const groupLabel = fieldDef?.label || primaryG;
+        const sorted = Object.entries(counts)
+          .map(([label, count]) => ({ label, count }))
+          .sort((a, b) => b.count - a.count);
+
+        const isHorizontal =
+          sorted.length > 5 ||
+          primaryG.toLowerCase().includes('product') ||
+          primaryG.toLowerCase().includes('distributor') ||
+          primaryG.toLowerCase().includes('customer') ||
+          primaryG.toLowerCase().includes('location');
+
+        return {
+          data: sorted,
+          groupLabel,
+          chartType: isHorizontal ? 'horizontal' : 'vertical',
+        };
+      }
+
+      // 3. Flat Table Reports: Fallback to Stage/Status breakdown of current rows
+      const counts = {};
+      displayRows.forEach((r) => {
+        const key = (r.stage || r.status || 'Total').trim();
+        counts[key] = (counts[key] || 0) + 1;
       });
-      const order = ['D2', 'D3', 'D4', 'Closed'];
-      return order.map((k) => ({ label: k, count: counts[k] || 0 }));
+      return {
+        data: Object.entries(counts)
+          .map(([label, count]) => ({ label, count }))
+          .sort((a, b) => b.count - a.count),
+        groupLabel: 'Stage',
+        chartType: 'vertical',
+      };
     })();
 
     return (
@@ -3263,20 +3313,19 @@ export function ReportsPage() {
                 <Search className="h-4 w-4" />
               </button>
 
-              {isStageWiseOverview && (
-                <button
-                  type="button"
-                  onClick={() => setShowChart(!showChart)}
-                  className={`p-1.5 rounded border shadow-2xs transition ${
-                    showChart
-                      ? 'border-[#0176d3] bg-[#0176d3] text-white hover:bg-[#0165b8]'
-                      : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-600'
-                  }`}
-                  title={showChart ? 'Hide Chart' : 'Show Chart'}
-                >
-                  <BarChart3 className="h-4 w-4" />
-                </button>
-              )}
+              {/* Toggle Chart Button (Pie chart logo beside Filter menu) */}
+              <button
+                type="button"
+                onClick={() => setShowChart(!showChart)}
+                className={`p-1.5 rounded border shadow-2xs transition ${
+                  showChart
+                    ? 'border-[#0176d3] bg-[#0176d3] text-white hover:bg-[#0165b8]'
+                    : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-600'
+                }`}
+                title={showChart ? 'Hide Chart' : 'Show Chart'}
+              >
+                <PieChart className="h-4 w-4" />
+              </button>
 
               <button
                 type="button"
@@ -3398,13 +3447,13 @@ export function ReportsPage() {
             </div>
           </div>
 
-          {/* Salesforce Report Chart (ONLY for Complaint Stage wise Overview) */}
-          {isStageWiseOverview && showChart && chartData && chartData.length > 0 && (
+          {/* Salesforce Report Chart (Detailed graph view toggled via PieChart button) */}
+          {showChart && chartInfo && chartInfo.data && chartInfo.data.length > 0 && (
             <ReportVisualChart
               report={activeReport}
-              chartData={chartData}
-              groupFieldLabel="Stage"
-              chartType="vertical"
+              chartData={chartInfo.data}
+              groupFieldLabel={chartInfo.groupLabel}
+              chartType={chartInfo.chartType}
             />
           )}
 
