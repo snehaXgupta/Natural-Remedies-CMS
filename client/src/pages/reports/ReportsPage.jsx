@@ -137,7 +137,7 @@ function ReportVisualChart({ report, chartData, groupFieldLabel = 'Stage', chart
         <div className="max-w-4xl mx-auto">
           {/* Top Axis: Record Count */}
           <div className="flex items-end mb-1">
-            <div className="w-[150px] shrink-0" />
+            <div className="w-[180px] sm:w-[220px] shrink-0" />
             <div className="flex-1 relative">
               <div className="text-center text-[10px] text-slate-500 font-medium mb-1 select-none">
                 Record Count
@@ -160,7 +160,7 @@ function ReportVisualChart({ report, chartData, groupFieldLabel = 'Stage', chart
           </div>
 
           {/* Chart Plot Area */}
-          <div className="flex max-h-[190px] overflow-y-auto pr-1">
+          <div className="flex max-h-[220px] overflow-y-auto pr-1">
             <div className="w-5 shrink-0 flex items-center justify-center">
               <span
                 className="text-[10px] text-slate-500 font-normal whitespace-nowrap select-none"
@@ -173,7 +173,7 @@ function ReportVisualChart({ report, chartData, groupFieldLabel = 'Stage', chart
               </span>
             </div>
 
-            <div className="w-[130px] shrink-0 flex flex-col justify-around pr-2 text-right">
+            <div className="w-[160px] sm:w-[200px] shrink-0 flex flex-col justify-around pr-2 text-right">
               {chartData.map((item, idx) => (
                 <div
                   key={idx}
@@ -224,6 +224,8 @@ function ReportVisualChart({ report, chartData, groupFieldLabel = 'Stage', chart
       </div>
     );
   }
+
+  const shouldRotate = chartData.length > 4 || chartData.some((d) => (d.label || '').length > 6);
 
   // Vertical Bar Chart (Exact match to Salesforce reference in media_1795696001096_242c8217.jpg)
   return (
@@ -298,18 +300,28 @@ function ReportVisualChart({ report, chartData, groupFieldLabel = 'Stage', chart
         <div className="flex">
           <div className="w-12 shrink-0" />
           <div className="flex-1">
-            <div className="flex justify-around px-4 pt-1.5">
+            <div className={`flex justify-around px-4 ${shouldRotate ? 'pt-2 pb-10' : 'pt-1.5'}`}>
               {chartData.map((item) => (
                 <div
                   key={item.label}
-                  className="flex-1 max-w-[76px] mx-2 text-center text-[11px] text-slate-700 font-medium select-none truncate"
+                  className={`flex-1 max-w-[76px] mx-2 ${
+                    shouldRotate
+                      ? 'flex justify-center text-[10.5px] text-slate-700 font-medium select-none'
+                      : 'text-center text-[11px] text-slate-700 font-medium select-none truncate'
+                  }`}
                   title={item.label}
                 >
-                  {item.label}
+                  {shouldRotate ? (
+                    <span className="whitespace-nowrap origin-top-left -rotate-45 block translate-y-1">
+                      {item.label}
+                    </span>
+                  ) : (
+                    item.label
+                  )}
                 </div>
               ))}
             </div>
-            <div className="text-center text-[10px] text-slate-500 font-medium pt-1 select-none">
+            <div className={`text-center text-[10px] text-slate-500 font-medium select-none ${shouldRotate ? 'pt-2' : 'pt-1'}`}>
               {groupFieldLabel}
             </div>
           </div>
@@ -1109,6 +1121,36 @@ function getCategoryFilteredComplaints(report, pool, currentUser) {
     }
   }
 
+  // Stage Filter (D1, D2, D3, D4, Closed)
+  if (f.stage && Array.isArray(f.stage) && f.stage.length > 0 && !f.stage.includes('all')) {
+    const isEquals = (f.stageOperator || 'equals') === 'equals';
+    filtered = filtered.filter((c) => {
+      const rawStage = (c.stage || 'D1').toUpperCase().trim();
+      const isClosed = (c.status || '').toUpperCase() === 'CLOSED' || rawStage === 'CLOSED' || Boolean(c.isClosed);
+      let matches = false;
+      f.stage.forEach((stg) => {
+        const targetStg = String(stg).toUpperCase().trim();
+        if (targetStg === 'CLOSED' && isClosed) {
+          matches = true;
+        } else if (targetStg === rawStage && !isClosed) {
+          matches = true;
+        }
+      });
+      return isEquals ? matches : !matches;
+    });
+  } else if (typeof f.stage === 'string' && f.stage && f.stage !== 'all') {
+    const targetStg = f.stage.toUpperCase().trim();
+    const isEquals = (f.stageOperator || 'equals') === 'equals';
+    filtered = filtered.filter((c) => {
+      const rawStage = (c.stage || 'D1').toUpperCase().trim();
+      const isClosed = (c.status || '').toUpperCase() === 'CLOSED' || rawStage === 'CLOSED' || Boolean(c.isClosed);
+      let matches = false;
+      if (targetStg === 'CLOSED' && isClosed) matches = true;
+      else if (targetStg === rawStage && !isClosed) matches = true;
+      return isEquals ? matches : !matches;
+    });
+  }
+
   // Custom filters added via Add filter
   if (Array.isArray(f.customFilters)) {
     f.customFilters.forEach((cf) => {
@@ -1443,6 +1485,10 @@ export function ReportsPage() {
   const [showOnlySelectedSbus, setShowOnlySelectedSbus] = useState(false);
   const [tempFy, setTempFy] = useState('FY 2026');
   const [tempCustomVal, setTempCustomVal] = useState('');
+  const AVAILABLE_STAGES = ['D1', 'D2', 'D3', 'D4', 'Closed'];
+  const [tempSelectedStages, setTempSelectedStages] = useState(['D1', 'D2', 'D3', 'D4', 'Closed']);
+  const [stageSearchQuery, setStageSearchQuery] = useState('');
+  const [showOnlySelectedStages, setShowOnlySelectedStages] = useState(false);
 
   // Modals & Navigation
   const [newReportModalOpen, setNewReportModalOpen] = useState(false);
@@ -1498,14 +1544,15 @@ export function ReportsPage() {
 
   // Active filter count for badge
   const activeFilterCount = useMemo(() => {
-    if (!builderDraft?.filters) return 4;
+    if (!builderDraft?.filters) return 5;
     let count = 0;
     if (builderDraft.filters.showMe) count++;
     if (builderDraft.filters.complaintDate || builderDraft.filters.complaintDateOnOrAfter) count++;
-    if (builderDraft.filters.financialYear && builderDraft.filters.financialYear !== 'all') count++;
     if (builderDraft.filters.sbu && (Array.isArray(builderDraft.filters.sbu) ? builderDraft.filters.sbu.length > 0 : builderDraft.filters.sbu !== 'all')) count++;
+    if (builderDraft.filters.financialYear && builderDraft.filters.financialYear !== 'all') count++;
+    if (builderDraft.filters.stage && (Array.isArray(builderDraft.filters.stage) ? builderDraft.filters.stage.length > 0 : builderDraft.filters.stage !== 'all')) count++;
     if (Array.isArray(builderDraft.filters.customFilters)) count += builderDraft.filters.customFilters.length;
-    return count || 4;
+    return count || 5;
   }, [builderDraft?.filters]);
 
   const renderSbuFilterText = (sbu) => {
@@ -1517,8 +1564,20 @@ export function ReportsPage() {
     return String(sbu);
   };
 
+  const renderStageFilterText = (stage) => {
+    if (!stage) return 'D1, D2, D3, D4, Closed, ...';
+    if (Array.isArray(stage)) {
+      if (stage.length === 0) return 'All Stages';
+      if (stage.length >= 5 && stage.includes('D1') && stage.includes('Closed')) {
+        return 'D1, D2, D3, D4, Closed, ...';
+      }
+      return stage.join(', ');
+    }
+    return String(stage);
+  };
+
   const renderDateFilterText = (f) => {
-    if (!f) return 'This Year';
+    if (!f) return 'On or after 01-Apr-2026';
     if (f.complaintDateType === 'prev-fy' || f.complaintDate === 'Previous Financial Year') {
       return 'Previous Financial Year';
     }
@@ -1529,9 +1588,9 @@ export function ReportsPage() {
       return 'All Time';
     }
     if (f.complaintDateType === 'this-year' || f.complaintDate === 'This Year') {
-      return 'This Year';
+      return 'On or after 01-Apr-2026';
     }
-    return f.complaintDate || 'This Year';
+    return f.complaintDate || 'On or after 01-Apr-2026';
   };
 
   const openEditFilter = (filterType, source = 'builder') => {
@@ -1539,6 +1598,7 @@ export function ReportsPage() {
     setIsShowMeDropdownOpen(false);
     setIsOperatorDropdownOpen(false);
     setShowOnlySelectedSbus(false);
+    setShowOnlySelectedStages(false);
     const f = source === 'viewer' ? (currentViewReport?.filters || {}) : (builderDraft?.filters || {});
     if (filterType === 'showMe') {
       setTempShowMe(f.showMe || 'all');
@@ -1564,6 +1624,15 @@ export function ReportsPage() {
       setTempOperator(f.sbuOperator || 'equals');
     } else if (filterType === 'financialYear') {
       setTempFy(f.financialYear || 'FY 2026');
+    } else if (filterType === 'stage') {
+      const stages = Array.isArray(f.stage)
+        ? [...f.stage]
+        : typeof f.stage === 'string'
+        ? [f.stage]
+        : ['D1', 'D2', 'D3', 'D4', 'Closed'];
+      setTempSelectedStages(stages.length > 0 ? stages : ['D1', 'D2', 'D3', 'D4', 'Closed']);
+      setStageSearchQuery('');
+      setTempOperator(f.stageOperator || 'equals');
     } else if (filterType?.startsWith('custom-')) {
       const idx = parseInt(filterType.replace('custom-', ''), 10);
       const cf = f.customFilters?.[idx];
@@ -1577,13 +1646,13 @@ export function ReportsPage() {
     if (editingFilter === 'showMe') {
       updatedPartial = { showMe: tempShowMe };
     } else if (editingFilter === 'complaintDate') {
-      let label = 'This Year';
+      let label = 'On or after 01-Apr-2026';
       let onOrAfter = '2026-04-01';
       if (tempDateType === 'prev-fy') {
         label = 'Previous Financial Year';
         onOrAfter = null;
       } else if (tempDateType === 'this-year') {
-        label = 'This Year';
+        label = 'On or after 01-Apr-2026';
         onOrAfter = '2026-04-01';
       } else if (tempDateType === 'custom') {
         label = `${tempStartDate || 'Start'} to ${tempEndDate || 'End'}`;
@@ -1606,6 +1675,11 @@ export function ReportsPage() {
       };
     } else if (editingFilter === 'financialYear') {
       updatedPartial = { financialYear: tempFy };
+    } else if (editingFilter === 'stage') {
+      updatedPartial = {
+        stage: tempSelectedStages.length > 0 ? tempSelectedStages : ['D1', 'D2', 'D3', 'D4', 'Closed'],
+        stageOperator: tempOperator,
+      };
     } else if (editingFilter?.startsWith('custom-')) {
       const idx = parseInt(editingFilter.replace('custom-', ''), 10);
       const targetFilters = editingFilterSource === 'viewer'
@@ -1707,7 +1781,7 @@ export function ReportsPage() {
           {/* Dialog Header */}
           <div className="flex items-center justify-between px-4 py-3 bg-[#f8fafc] border-b border-slate-200">
             <h3 className="font-bold text-slate-800 text-sm">
-              {editingFilter === 'sbu'
+              {editingFilter === 'sbu' || editingFilter === 'stage'
                 ? 'Filter By'
                 : editingFilter === 'financialYear'
                 ? 'Filter by Financial Year'
@@ -2026,6 +2100,160 @@ export function ReportsPage() {
                     >
                       + Add
                     </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 3b. STAGE FILTER (D1, D2, D3, D4, Closed - media_1796034213760_228c487d.jpg) */}
+            {editingFilter === 'stage' && (
+              <div className="space-y-3">
+                {/* Field Box with X */}
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-600 block mb-1">
+                    Field
+                  </label>
+                  <div className="flex items-center justify-between px-3 py-1.5 rounded border border-slate-300 bg-white text-xs font-medium text-slate-800">
+                    <span>Stage</span>
+                    <button
+                      type="button"
+                      onClick={() => handleCancelFilter()}
+                      className="text-slate-400 hover:text-slate-600"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Operator Dropdown */}
+                <div className="relative">
+                  <label className="text-[11px] font-semibold text-slate-600 block mb-1">
+                    Operator
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setIsOperatorDropdownOpen(!isOperatorDropdownOpen)}
+                    className="w-full flex items-center justify-between px-3 py-1.5 rounded border border-slate-300 bg-white text-xs text-slate-800 hover:border-slate-400 focus:outline-none focus:border-[#0176d3] shadow-2xs cursor-pointer"
+                  >
+                    <span>{tempOperator}</span>
+                    <ChevronDown className="h-3.5 w-3.5 text-slate-500" />
+                  </button>
+                  {isOperatorDropdownOpen && (
+                    <div className="absolute top-full left-0 right-0 mt-1 z-50 bg-white border border-slate-300 rounded shadow-lg py-1 text-xs animate-in fade-in">
+                      {[
+                        'equals',
+                        'not equal to',
+                        'less than',
+                        'greater than',
+                        'less or equal',
+                        'greater or equal',
+                      ].map((op) => (
+                        <div
+                          key={op}
+                          onClick={() => {
+                            setTempOperator(op);
+                            setIsOperatorDropdownOpen(false);
+                          }}
+                          className={`flex items-center justify-between px-3 py-1.5 hover:bg-blue-50 cursor-pointer ${
+                            tempOperator === op
+                              ? 'bg-blue-50/60 font-semibold text-[#0176d3]'
+                              : 'text-slate-700'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            {tempOperator === op ? (
+                              <Check className="h-3.5 w-3.5 text-[#0176d3]" />
+                            ) : (
+                              <span className="w-3.5" />
+                            )}
+                            <span>{op}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Value Section */}
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[11px] font-semibold text-slate-600">
+                      Value
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setShowOnlySelectedStages(!showOnlySelectedStages)}
+                      className="text-[11px] text-[#0176d3] hover:underline font-medium cursor-pointer"
+                    >
+                      {showOnlySelectedStages
+                        ? 'Show All'
+                        : `Show Selected (${tempSelectedStages.length})`}
+                    </button>
+                  </div>
+
+                  {/* Search Stage Input */}
+                  <div className="relative mb-2">
+                    <input
+                      type="text"
+                      placeholder="Search..."
+                      value={stageSearchQuery}
+                      onChange={(e) => setStageSearchQuery(e.target.value)}
+                      className="w-full pl-7 pr-3 py-1.5 rounded border border-slate-300 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0176d3]"
+                    />
+                    <Search className="absolute left-2 top-2 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
+                  </div>
+
+                  {/* Stage List with checkmarks */}
+                  <div className="space-y-0.5 max-h-40 overflow-y-auto border border-slate-200 rounded p-1.5 bg-slate-50/50">
+                    <div
+                      onClick={() => {
+                        if (tempSelectedStages.length === AVAILABLE_STAGES.length) {
+                          setTempSelectedStages([]);
+                        } else {
+                          setTempSelectedStages([...AVAILABLE_STAGES]);
+                        }
+                      }}
+                      className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-white text-xs cursor-pointer select-none text-slate-800 font-semibold border-b border-slate-200 mb-1"
+                    >
+                      {tempSelectedStages.length === AVAILABLE_STAGES.length ? (
+                        <Check className="h-3.5 w-3.5 text-[#0176d3]" />
+                      ) : (
+                        <span className="w-3.5" />
+                      )}
+                      <span>All</span>
+                    </div>
+
+                    {AVAILABLE_STAGES
+                      .filter((stg) => {
+                        if (showOnlySelectedStages && !tempSelectedStages.includes(stg)) return false;
+                        if (!stageSearchQuery) return true;
+                        return stg.toLowerCase().includes(stageSearchQuery.toLowerCase());
+                      })
+                      .map((stg) => {
+                        const isChecked = tempSelectedStages.includes(stg);
+                        return (
+                          <div
+                            key={stg}
+                            onClick={() => {
+                              if (isChecked) {
+                                setTempSelectedStages((prev) => prev.filter((s) => s !== stg));
+                              } else {
+                                setTempSelectedStages((prev) => Array.from(new Set([...prev, stg])));
+                              }
+                            }}
+                            className={`flex items-center gap-2 px-2 py-1.5 rounded hover:bg-white text-xs cursor-pointer select-none ${
+                              isChecked ? 'font-semibold text-[#0176d3] bg-blue-50/50' : 'text-slate-700'
+                            }`}
+                          >
+                            {isChecked ? (
+                              <Check className="h-3.5 w-3.5 text-[#0176d3]" />
+                            ) : (
+                              <span className="w-3.5" />
+                            )}
+                            <span>{stg}</span>
+                          </div>
+                        );
+                      })}
                   </div>
                 </div>
               </div>
@@ -2432,6 +2660,8 @@ export function ReportsPage() {
         complaintDateOnOrAfter: '2026-04-01',
         financialYear: 'FY 2026',
         sbu: ['AHP - Rumicare'],
+        stage: ['D1', 'D2', 'D3', 'D4', 'Closed'],
+        stageOperator: 'equals',
         ...(activeReport.filters || {}),
         ...(runtime?.filters || {}),
       },
@@ -2517,6 +2747,8 @@ export function ReportsPage() {
         complaintDateOnOrAfter: '2026-04-01',
         financialYear: 'FY 2026',
         sbu: ['AHP - Rumicare'],
+        stage: ['D1', 'D2', 'D3', 'D4', 'Closed'],
+        stageOperator: 'equals',
         ...(target.filters || {}),
         ...(runtime?.filters || {}),
       },
@@ -3525,7 +3757,31 @@ export function ReportsPage() {
                     </div>
                   </div>
 
-                  {/* Card 3: Locked FinancialYear */}
+                  {/* Card 3: SBU */}
+                  <div
+                    onClick={() => openEditFilter('sbu')}
+                    className="p-2.5 rounded bg-white border border-slate-300 hover:border-[#0176d3] shadow-2xs cursor-pointer transition group select-none"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="text-[11px] font-medium text-slate-500">SBU</div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleRemoveFilter('sbu');
+                        }}
+                        className="text-slate-400 hover:text-red-600 p-0.5 rounded cursor-pointer transition"
+                        title="Delete filter"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <div className="text-xs font-semibold text-[#0176d3] mt-0.5 break-words">
+                      equals {renderSbuFilterText(builderDraft.filters.sbu)}
+                    </div>
+                  </div>
+
+                  {/* Card 4: Locked FinancialYear */}
                   <div
                     onClick={() => openEditFilter('financialYear')}
                     className="p-2.5 rounded bg-white border border-slate-300 hover:border-[#0176d3] shadow-2xs cursor-pointer transition group select-none"
@@ -3552,18 +3808,18 @@ export function ReportsPage() {
                     </div>
                   </div>
 
-                  {/* Card 4: SBU (Default AHP - Rumicare, Dynamic Multi-Select) */}
+                  {/* Card 5: Stage */}
                   <div
-                    onClick={() => openEditFilter('sbu')}
+                    onClick={() => openEditFilter('stage')}
                     className="p-2.5 rounded bg-white border border-slate-300 hover:border-[#0176d3] shadow-2xs cursor-pointer transition group select-none"
                   >
                     <div className="flex items-center justify-between">
-                      <div className="text-[11px] font-medium text-slate-500">SBU</div>
+                      <div className="text-[11px] font-medium text-slate-500">Stage</div>
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          handleRemoveFilter('sbu');
+                          handleRemoveFilter('stage');
                         }}
                         className="text-slate-400 hover:text-red-600 p-0.5 rounded cursor-pointer transition"
                         title="Delete filter"
@@ -3572,7 +3828,7 @@ export function ReportsPage() {
                       </button>
                     </div>
                     <div className="text-xs font-semibold text-[#0176d3] mt-0.5 break-words">
-                      equals {renderSbuFilterText(builderDraft.filters.sbu)}
+                      equals {renderStageFilterText(builderDraft.filters.stage)}
                     </div>
                   </div>
 
@@ -5115,7 +5371,31 @@ export function ReportsPage() {
                   </div>
                 </div>
 
-                {/* Card 5+: Custom Filters */}
+                {/* Card 5: Stage */}
+                <div
+                  onClick={() => openEditFilter('stage', 'viewer')}
+                  className="p-2.5 rounded bg-white border border-slate-300 hover:border-[#0176d3] shadow-2xs cursor-pointer transition group select-none"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="text-[11px] font-medium text-slate-500">Stage</div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRemoveFilter('stage', 'viewer');
+                      }}
+                      className="text-slate-400 hover:text-red-600 p-0.5 rounded cursor-pointer transition"
+                      title="Delete filter"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <div className="text-xs font-semibold text-[#0176d3] mt-0.5 break-words">
+                    equals {renderStageFilterText(currentViewReport.filters.stage)}
+                  </div>
+                </div>
+
+                {/* Card 6+: Custom Filters */}
                 {currentViewReport.filters.customFilters?.map((cf, idx) => (
                   <div
                     key={cf.id || idx}
