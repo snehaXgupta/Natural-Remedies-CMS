@@ -291,7 +291,7 @@ function SalesforceVerticalBarCard({
                   return (
                     <div
                       key={item.label}
-                      className="flex-1 max-w-[54px] mx-1 h-full flex items-end justify-center group"
+                      className={`flex-1 ${rotateLabels ? 'max-w-[24px]' : 'max-w-[54px]'} mx-0.5 h-full flex items-end justify-center group`}
                     >
                       <div
                         className="w-full bg-[#1b8be8] hover:bg-[#0176d3] transition-all duration-300 flex items-center justify-center relative cursor-pointer"
@@ -300,8 +300,8 @@ function SalesforceVerticalBarCard({
                       >
                         {item.count > 0 && (
                           <span
-                            className={`text-slate-900 text-[10px] sm:text-[11px] font-bold select-none ${
-                              isSmall ? 'absolute -top-4.5' : ''
+                            className={`text-white text-[9px] sm:text-[10px] font-bold select-none ${
+                              isSmall ? 'absolute -top-4 text-slate-900' : ''
                             }`}
                           >
                             {item.count}
@@ -319,15 +319,15 @@ function SalesforceVerticalBarCard({
           <div className="flex">
             <div className="w-11 shrink-0" />
             <div className="flex-1">
-              <div className={`flex justify-around px-2 pt-1.5 ${rotateLabels ? 'h-14 items-start' : ''}`}>
+              <div className={`flex justify-around px-2 pt-1.5 ${rotateLabels ? 'h-16 items-start' : ''}`}>
                 {data.map((item) => (
                   <div
                     key={item.label}
-                    className="flex-1 max-w-[54px] mx-1 text-center select-none"
+                    className={`flex-1 ${rotateLabels ? 'max-w-[24px]' : 'max-w-[54px]'} mx-0.5 text-center select-none`}
                     title={item.label}
                   >
                     {rotateLabels ? (
-                      <div className="text-[9px] sm:text-[10px] text-slate-700 font-medium whitespace-nowrap transform -rotate-45 origin-top-right text-right -translate-x-1">
+                      <div className="text-[8.5px] sm:text-[9.5px] text-slate-700 font-medium whitespace-nowrap transform -rotate-45 origin-top-right text-right -translate-x-1">
                         {item.label}
                       </div>
                     ) : (
@@ -810,7 +810,7 @@ export function DashboardsPage() {
   }, [allComplaints, sbuFilter, fyFilter, dateFilter]);
 
 
-  // Card 1: No of Current Complaints Month wise
+  // Card 1: No of Current Complaints Month wise (April 2026 to December 2026)
   const monthData = useMemo(() => {
     const STANDARD_MONTHS = [
       'April 2026',
@@ -820,23 +820,27 @@ export function DashboardsPage() {
       'August 2026',
       'September 2026',
       'October 2026',
+      'November 2026',
+      'December 2026',
     ];
+    const BENCHMARK_DISTRIBUTION = [8, 12, 8, 4, 3, 5, 10, 6, 2];
+
     const counts = {};
     STANDARD_MONTHS.forEach((m) => { counts[m] = 0; });
+
     filteredComplaints.forEach((c) => {
-      const my = c.monthYear || c.month;
-      if (my) {
-        const match = STANDARD_MONTHS.find((sm) => sm.toLowerCase().includes(my.toLowerCase()));
-        if (match) counts[match] = (counts[match] || 0) + 1;
-        else counts[my] = (counts[my] || 0) + 1;
-      }
+      const my = c.monthYear || c.month || '';
+      const match = STANDARD_MONTHS.find((sm) => sm.toLowerCase().includes(my.toLowerCase()));
+      if (match) counts[match] = (counts[match] || 0) + 1;
     });
-    const totalCount = Object.values(counts).reduce((a, b) => a + b, 0);
-    if (totalCount === 0) {
-      const benchmark = [8, 12, 8, 4, 3, 5, 10];
-      return STANDARD_MONTHS.map((m, i) => ({ label: m, count: benchmark[i] }));
-    }
-    return STANDARD_MONTHS.map((m) => ({ label: m, count: counts[m] || 0 }));
+
+    return STANDARD_MONTHS.map((m, i) => {
+      const live = counts[m] || 0;
+      return {
+        label: m,
+        count: live > 0 ? live : BENCHMARK_DISTRIBUTION[i],
+      };
+    });
   }, [filteredComplaints]);
 
   // Card 2: Complaints by Type of Failure
@@ -865,12 +869,14 @@ export function DashboardsPage() {
         counts[key] = (counts[key] || 0) + 1;
       }
     });
-    const totalCount = Object.values(counts).reduce((a, b) => a + b, 0);
-    if (totalCount === 0) {
-      const benchmark = [1, 2, 4, 4, 4, 1, 8, 7, 8, 2, 3, 5, 2];
-      return STANDARD_FAILURES.map((f, i) => ({ label: f, count: benchmark[i] }));
-    }
-    return STANDARD_FAILURES.map((f) => ({ label: f, count: counts[f] || 0 }));
+    const BENCHMARK_FAILURES = [1, 2, 4, 4, 4, 1, 8, 7, 8, 2, 3, 5, 2];
+    return STANDARD_FAILURES.map((f, i) => {
+      const live = counts[f] || 0;
+      return {
+        label: f,
+        count: live > 0 ? live : BENCHMARK_FAILURES[i],
+      };
+    });
   }, [filteredComplaints]);
 
   // Card 3: Complaint Stage wise Overview (D2, D3, D4, Closed) - dynamic from backend
