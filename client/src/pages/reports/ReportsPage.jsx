@@ -1425,16 +1425,22 @@ export function ReportsPage() {
   ]);
   const [newSbuInput, setNewSbuInput] = useState('');
   const [editingFilter, setEditingFilter] = useState(null); // 'showMe' | 'complaintDate' | 'financialYear' | 'sbu' | string
+  const [editingFilterSource, setEditingFilterSource] = useState('builder'); // 'builder' | 'viewer'
+  const [showRightFilterSidebar, setShowRightFilterSidebar] = useState(false);
   const [isAddFilterOpen, setIsAddFilterOpen] = useState(false);
   const [addFilterSearch, setAddFilterSearch] = useState('');
 
   // Temporary filter draft state for Cancel/Apply dialogs
   const [tempShowMe, setTempShowMe] = useState('all');
+  const [isShowMeDropdownOpen, setIsShowMeDropdownOpen] = useState(false);
   const [tempDateType, setTempDateType] = useState('this-year');
   const [tempStartDate, setTempStartDate] = useState('2026-04-01');
   const [tempEndDate, setTempEndDate] = useState('2027-03-31');
   const [tempSelectedSbus, setTempSelectedSbus] = useState(['AHP - Rumicare']);
   const [sbuSearchQuery, setSbuSearchQuery] = useState('');
+  const [tempOperator, setTempOperator] = useState('equals');
+  const [isOperatorDropdownOpen, setIsOperatorDropdownOpen] = useState(false);
+  const [showOnlySelectedSbus, setShowOnlySelectedSbus] = useState(false);
   const [tempFy, setTempFy] = useState('FY 2026');
   const [tempCustomVal, setTempCustomVal] = useState('');
 
@@ -1528,8 +1534,12 @@ export function ReportsPage() {
     return f.complaintDate || 'This Year';
   };
 
-  const openEditFilter = (filterType) => {
-    const f = builderDraft?.filters || {};
+  const openEditFilter = (filterType, source = 'builder') => {
+    setEditingFilterSource(source);
+    setIsShowMeDropdownOpen(false);
+    setIsOperatorDropdownOpen(false);
+    setShowOnlySelectedSbus(false);
+    const f = source === 'viewer' ? (currentViewReport?.filters || {}) : (builderDraft?.filters || {});
     if (filterType === 'showMe') {
       setTempShowMe(f.showMe || 'all');
     } else if (filterType === 'complaintDate') {
@@ -1551,6 +1561,7 @@ export function ReportsPage() {
         : [f.sbu || 'AHP - Rumicare'];
       setTempSelectedSbus(sbus.length > 0 ? sbus : ['AHP - Rumicare']);
       setSbuSearchQuery('');
+      setTempOperator(f.sbuOperator || 'equals');
     } else if (filterType === 'financialYear') {
       setTempFy(f.financialYear || 'FY 2026');
     } else if (filterType?.startsWith('custom-')) {
@@ -1562,11 +1573,9 @@ export function ReportsPage() {
   };
 
   const handleApplyFilter = () => {
+    let updatedPartial = {};
     if (editingFilter === 'showMe') {
-      setBuilderDraft((prev) => ({
-        ...prev,
-        filters: { ...prev.filters, showMe: tempShowMe },
-      }));
+      updatedPartial = { showMe: tempShowMe };
     } else if (editingFilter === 'complaintDate') {
       let label = 'This Year';
       let onOrAfter = '2026-04-01';
@@ -1583,59 +1592,526 @@ export function ReportsPage() {
         label = 'All Time';
         onOrAfter = null;
       }
-      setBuilderDraft((prev) => ({
-        ...prev,
-        filters: {
-          ...prev.filters,
-          complaintDate: label,
-          complaintDateType: tempDateType,
-          complaintDateOnOrAfter: onOrAfter,
-          startDate: tempStartDate,
-          endDate: tempEndDate,
-        },
-      }));
+      updatedPartial = {
+        complaintDate: label,
+        complaintDateType: tempDateType,
+        complaintDateOnOrAfter: onOrAfter,
+        startDate: tempStartDate,
+        endDate: tempEndDate,
+      };
     } else if (editingFilter === 'sbu') {
-      setBuilderDraft((prev) => ({
-        ...prev,
-        filters: {
-          ...prev.filters,
-          sbu: tempSelectedSbus.length > 0 ? tempSelectedSbus : ['AHP - Rumicare'],
-        },
-      }));
+      updatedPartial = {
+        sbu: tempSelectedSbus.length > 0 ? tempSelectedSbus : ['AHP - Rumicare'],
+        sbuOperator: tempOperator,
+      };
     } else if (editingFilter === 'financialYear') {
-      setBuilderDraft((prev) => ({
-        ...prev,
-        filters: { ...prev.filters, financialYear: tempFy },
-      }));
+      updatedPartial = { financialYear: tempFy };
     } else if (editingFilter?.startsWith('custom-')) {
       const idx = parseInt(editingFilter.replace('custom-', ''), 10);
-      setBuilderDraft((prev) => {
-        const nextCfs = [...(prev.filters.customFilters || [])];
-        if (nextCfs[idx]) {
-          nextCfs[idx] = { ...nextCfs[idx], value: tempCustomVal || 'All' };
-        }
-        return {
-          ...prev,
-          filters: { ...prev.filters, customFilters: nextCfs },
-        };
-      });
+      const targetFilters = editingFilterSource === 'viewer'
+        ? (currentViewReport?.filters || {})
+        : (builderDraft?.filters || {});
+      const nextCfs = [...(targetFilters.customFilters || [])];
+      if (nextCfs[idx]) {
+        nextCfs[idx] = { ...nextCfs[idx], value: tempCustomVal || 'All' };
+      }
+      updatedPartial = { customFilters: nextCfs };
     }
+
+    if (editingFilterSource === 'viewer' && activeReport) {
+      setRuntimeOverrides((prev) => ({
+        ...prev,
+        [activeReport.id]: {
+          ...(prev[activeReport.id] || {}),
+          columns: prev[activeReport.id]?.columns || currentViewReport.columns,
+          groupBy: prev[activeReport.id]?.groupBy || currentViewReport.groupBy,
+          filters: {
+            ...(currentViewReport?.filters || {}),
+            ...updatedPartial,
+          },
+        },
+      }));
+    } else {
+      setBuilderDraft((prev) => ({
+        ...prev,
+        filters: {
+          ...prev.filters,
+          ...updatedPartial,
+        },
+      }));
+    }
+
     setEditingFilter(null);
+    setIsShowMeDropdownOpen(false);
+    setIsOperatorDropdownOpen(false);
   };
 
   const handleCancelFilter = () => {
     setEditingFilter(null);
+    setIsShowMeDropdownOpen(false);
+    setIsOperatorDropdownOpen(false);
   };
 
-  const handleRemoveFilter = (filterKey) => {
-    setBuilderDraft((prev) => {
-      const nextFilters = { ...prev.filters };
-      delete nextFilters[filterKey];
-      return {
-        ...prev,
-        filters: nextFilters,
-      };
-    });
+  const handleRemoveFilter = (filterKey, source = 'builder') => {
+    if (source === 'viewer' && activeReport) {
+      setRuntimeOverrides((prev) => {
+        const nextFilters = { ...(currentViewReport?.filters || {}) };
+        delete nextFilters[filterKey];
+        return {
+          ...prev,
+          [activeReport.id]: {
+            ...(prev[activeReport.id] || {}),
+            columns: prev[activeReport.id]?.columns || currentViewReport.columns,
+            groupBy: prev[activeReport.id]?.groupBy || currentViewReport.groupBy,
+            filters: nextFilters,
+          },
+        };
+      });
+    } else {
+      setBuilderDraft((prev) => {
+        const nextFilters = { ...prev.filters };
+        delete nextFilters[filterKey];
+        return {
+          ...prev,
+          filters: nextFilters,
+        };
+      });
+    }
+  };
+
+  const renderEditFilterModal = () => {
+    if (!editingFilter) return null;
+
+    const targetFilters =
+      editingFilterSource === 'viewer'
+        ? currentViewReport?.filters || {}
+        : builderDraft?.filters || {};
+
+    // Popover positioning:
+    // If opened from right sidebar (viewer): align towards right (sm:justify-end sm:pr-76)
+    // If opened from left sidebar (builder): align towards left (sm:justify-start sm:pl-76)
+    const modalPositionClass =
+      editingFilterSource === 'viewer'
+        ? 'justify-center sm:justify-end sm:pr-76'
+        : 'justify-center sm:justify-start sm:pl-76';
+
+    return (
+      <div
+        className={`fixed inset-0 z-50 flex items-center ${modalPositionClass} bg-black/25 backdrop-blur-2xs p-4 animate-in fade-in duration-150`}
+        onClick={handleCancelFilter}
+      >
+        <div
+          className="bg-white rounded-md shadow-2xl max-w-sm w-full border border-slate-300 overflow-hidden text-xs relative animate-in zoom-in-95 duration-100"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* Dialog Header */}
+          <div className="flex items-center justify-between px-4 py-3 bg-[#f8fafc] border-b border-slate-200">
+            <h3 className="font-bold text-slate-800 text-sm">
+              {editingFilter === 'sbu'
+                ? 'Filter By'
+                : editingFilter === 'financialYear'
+                ? 'Filter by Financial Year'
+                : editingFilter === 'complaintDate'
+                ? 'Filter by Complaint: Created Date'
+                : editingFilter === 'showMe'
+                ? 'Edit Filter'
+                : 'Edit Filter'}
+            </h3>
+            <button
+              type="button"
+              onClick={handleCancelFilter}
+              className="text-slate-400 hover:text-slate-700 p-1 rounded cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          {/* Dialog Body */}
+          <div className="p-4 space-y-4">
+            {/* 1. SHOW ME FILTER - DROPDOWN WITH CHECKMARKS (media_1796034213718_22f3c8dc.jpg) */}
+            {editingFilter === 'showMe' && (
+              <div className="space-y-2">
+                <label className="text-[11px] font-semibold text-slate-600 block">
+                  Show Me
+                </label>
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setIsShowMeDropdownOpen(!isShowMeDropdownOpen)}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded border border-slate-300 bg-white text-xs text-slate-800 hover:border-slate-400 focus:outline-none focus:border-[#0176d3] shadow-2xs cursor-pointer"
+                  >
+                    <span>
+                      {tempShowMe === 'my'
+                        ? 'My complaints'
+                        : tempShowMe === 'team'
+                        ? "My team's complaints"
+                        : 'All complaints'}
+                    </span>
+                    <ChevronDown className="h-3.5 w-3.5 text-slate-500" />
+                  </button>
+
+                  {isShowMeDropdownOpen && (
+                    <div className="absolute top-full left-0 right-0 mt-1 z-50 bg-white border border-slate-300 rounded shadow-lg py-1 text-xs animate-in fade-in">
+                      {[
+                        { id: 'my', label: 'My complaints' },
+                        { id: 'team', label: "My team's complaints" },
+                        { id: 'all', label: 'All complaints' },
+                      ].map((opt) => (
+                        <div
+                          key={opt.id}
+                          onClick={() => {
+                            setTempShowMe(opt.id);
+                            setIsShowMeDropdownOpen(false);
+                          }}
+                          className={`flex items-center justify-between px-3 py-2 hover:bg-blue-50 cursor-pointer ${
+                            tempShowMe === opt.id
+                              ? 'bg-blue-50/60 font-semibold text-[#0176d3]'
+                              : 'text-slate-700'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            {tempShowMe === opt.id ? (
+                              <Check className="h-3.5 w-3.5 text-[#0176d3]" />
+                            ) : (
+                              <span className="w-3.5" />
+                            )}
+                            <span>{opt.label}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* 2. COMPLAINT: CREATED DATE FILTER (media_1796034213743_9605342e.jpg) */}
+            {editingFilter === 'complaintDate' && (
+              <div className="space-y-3">
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-600 block mb-1">
+                    Date
+                  </label>
+                  <div className="flex items-center justify-between px-3 py-2 rounded border border-slate-300 bg-white text-xs text-slate-800">
+                    <span>Complaint: Created Date</span>
+                    <ChevronDown className="h-3.5 w-3.5 text-slate-500" />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-600 block mb-1">
+                    Range
+                  </label>
+                  <select
+                    value={tempDateType}
+                    onChange={(e) => setTempDateType(e.target.value)}
+                    className="w-full px-3 py-2 rounded border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-[#0176d3]"
+                  >
+                    <option value="custom">Custom</option>
+                    <option value="this-year">This Year</option>
+                    <option value="prev-fy">Previous Financial Year</option>
+                    <option value="all">All Time</option>
+                  </select>
+                </div>
+
+                {tempDateType === 'custom' && (
+                  <div className="space-y-2 pt-1 border-t border-slate-100">
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600 block mb-1">
+                        Start Date
+                      </label>
+                      <input
+                        type="date"
+                        value={tempStartDate}
+                        onChange={(e) => setTempStartDate(e.target.value)}
+                        className="w-full px-3 py-1.5 rounded border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-[#0176d3]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600 block mb-1">
+                        End Date
+                      </label>
+                      <input
+                        type="date"
+                        value={tempEndDate}
+                        onChange={(e) => setTempEndDate(e.target.value)}
+                        className="w-full px-3 py-1.5 rounded border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-[#0176d3]"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 3. SBU / FIELD FILTER (media_1796034213746_4d5d5c4b.jpg & media_1796034213760_228c487d.jpg) */}
+            {editingFilter === 'sbu' && (
+              <div className="space-y-3">
+                {/* Field Box with X */}
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-600 block mb-1">
+                    Field
+                  </label>
+                  <div className="flex items-center justify-between px-3 py-1.5 rounded border border-slate-300 bg-white text-xs font-medium text-slate-800">
+                    <span>SBU</span>
+                    <button
+                      type="button"
+                      onClick={() => handleCancelFilter()}
+                      className="text-slate-400 hover:text-slate-600"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Operator Dropdown */}
+                <div className="relative">
+                  <label className="text-[11px] font-semibold text-slate-600 block mb-1">
+                    Operator
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setIsOperatorDropdownOpen(!isOperatorDropdownOpen)}
+                    className="w-full flex items-center justify-between px-3 py-1.5 rounded border border-slate-300 bg-white text-xs text-slate-800 hover:border-slate-400 focus:outline-none focus:border-[#0176d3] shadow-2xs cursor-pointer"
+                  >
+                    <span>{tempOperator}</span>
+                    <ChevronDown className="h-3.5 w-3.5 text-slate-500" />
+                  </button>
+                  {isOperatorDropdownOpen && (
+                    <div className="absolute top-full left-0 right-0 mt-1 z-50 bg-white border border-slate-300 rounded shadow-lg py-1 text-xs animate-in fade-in">
+                      {[
+                        'equals',
+                        'not equal to',
+                        'less than',
+                        'greater than',
+                        'less or equal',
+                        'greater or equal',
+                      ].map((op) => (
+                        <div
+                          key={op}
+                          onClick={() => {
+                            setTempOperator(op);
+                            setIsOperatorDropdownOpen(false);
+                          }}
+                          className={`flex items-center justify-between px-3 py-1.5 hover:bg-blue-50 cursor-pointer ${
+                            tempOperator === op
+                              ? 'bg-blue-50/60 font-semibold text-[#0176d3]'
+                              : 'text-slate-700'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            {tempOperator === op ? (
+                              <Check className="h-3.5 w-3.5 text-[#0176d3]" />
+                            ) : (
+                              <span className="w-3.5" />
+                            )}
+                            <span>{op}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Value Section */}
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[11px] font-semibold text-slate-600">
+                      Value
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setShowOnlySelectedSbus(!showOnlySelectedSbus)}
+                      className="text-[11px] text-[#0176d3] hover:underline font-medium cursor-pointer"
+                    >
+                      {showOnlySelectedSbus
+                        ? 'Show All'
+                        : `Show Selected (${tempSelectedSbus.length})`}
+                    </button>
+                  </div>
+
+                  {/* Search SBU Input */}
+                  <div className="relative mb-2">
+                    <input
+                      type="text"
+                      placeholder="Search..."
+                      value={sbuSearchQuery}
+                      onChange={(e) => setSbuSearchQuery(e.target.value)}
+                      className="w-full pl-7 pr-3 py-1.5 rounded border border-slate-300 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0176d3]"
+                    />
+                    <Search className="absolute left-2 top-2 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
+                  </div>
+
+                  {/* SBU List with checkmarks */}
+                  <div className="space-y-0.5 max-h-40 overflow-y-auto border border-slate-200 rounded p-1.5 bg-slate-50/50">
+                    <div
+                      onClick={() => {
+                        if (tempSelectedSbus.length === availableSbus.length) {
+                          setTempSelectedSbus([]);
+                        } else {
+                          setTempSelectedSbus([...availableSbus]);
+                        }
+                      }}
+                      className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-white text-xs cursor-pointer select-none text-slate-800 font-semibold border-b border-slate-200 mb-1"
+                    >
+                      {tempSelectedSbus.length === availableSbus.length ? (
+                        <Check className="h-3.5 w-3.5 text-[#0176d3]" />
+                      ) : (
+                        <span className="w-3.5" />
+                      )}
+                      <span>All</span>
+                    </div>
+
+                    {availableSbus
+                      .filter((sbuName) => {
+                        if (showOnlySelectedSbus && !tempSelectedSbus.includes(sbuName)) return false;
+                        if (!sbuSearchQuery) return true;
+                        return sbuName.toLowerCase().includes(sbuSearchQuery.toLowerCase());
+                      })
+                      .map((sbuName) => {
+                        const isChecked = tempSelectedSbus.includes(sbuName);
+                        return (
+                          <div
+                            key={sbuName}
+                            onClick={() => {
+                              if (isChecked) {
+                                setTempSelectedSbus((prev) => prev.filter((s) => s !== sbuName));
+                              } else {
+                                setTempSelectedSbus((prev) => Array.from(new Set([...prev, sbuName])));
+                              }
+                            }}
+                            className={`flex items-center gap-2 px-2 py-1.5 rounded hover:bg-white text-xs cursor-pointer select-none ${
+                              isChecked ? 'font-semibold text-[#0176d3] bg-blue-50/50' : 'text-slate-700'
+                            }`}
+                          >
+                            {isChecked ? (
+                              <Check className="h-3.5 w-3.5 text-[#0176d3]" />
+                            ) : (
+                              <span className="w-3.5" />
+                            )}
+                            <span>{sbuName}</span>
+                          </div>
+                        );
+                      })}
+                  </div>
+
+                  {/* Dynamic Add SBU */}
+                  <div className="pt-2 mt-2 border-t border-slate-200 flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      placeholder="Add SBU..."
+                      value={newSbuInput}
+                      onChange={(e) => setNewSbuInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          const val = newSbuInput.trim();
+                          if (!val) return;
+                          setAvailableSbus((prev) => Array.from(new Set([...prev, val])));
+                          setTempSelectedSbus((prev) => Array.from(new Set([...prev, val])));
+                          setNewSbuInput('');
+                        }
+                      }}
+                      className="flex-1 px-2.5 py-1.5 rounded border border-slate-300 text-xs focus:outline-none focus:border-[#0176d3]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const val = newSbuInput.trim();
+                        if (!val) return;
+                        setAvailableSbus((prev) => Array.from(new Set([...prev, val])));
+                        setTempSelectedSbus((prev) => Array.from(new Set([...prev, val])));
+                        setNewSbuInput('');
+                      }}
+                      className="px-3 py-1.5 rounded bg-[#0176d3] text-white font-semibold text-xs hover:bg-blue-700 shadow-2xs cursor-pointer shrink-0"
+                    >
+                      + Add
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 4. FINANCIAL YEAR FILTER */}
+            {editingFilter === 'financialYear' && (
+              <div className="space-y-3">
+                <div>
+                  <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block mb-1">
+                    Operator
+                  </span>
+                  <div className="px-2.5 py-1.5 rounded border border-slate-200 bg-slate-50 text-slate-700 font-medium">
+                    equals
+                  </div>
+                </div>
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-600 block mb-1">
+                    Fiscal Year
+                  </label>
+                  <select
+                    value={tempFy}
+                    onChange={(e) => setTempFy(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-[#0176d3]"
+                  >
+                    <option value="FY 2026">FY 2026</option>
+                    <option value="FY 2025">FY 2025</option>
+                    <option value="FY 2024">FY 2024</option>
+                    <option value="all">All Years</option>
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {/* 5. CUSTOM FILTER */}
+            {editingFilter?.startsWith('custom-') && (() => {
+              const idx = parseInt(editingFilter.replace('custom-', ''), 10);
+              const cf = targetFilters.customFilters?.[idx];
+              if (!cf) return null;
+              return (
+                <div className="space-y-3">
+                  <div>
+                    <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block mb-1">
+                      Operator
+                    </span>
+                    <div className="px-2.5 py-1.5 rounded border border-slate-200 bg-slate-50 text-slate-700 font-medium">
+                      equals
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider block mb-1">
+                      Value for {cf.label}
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Enter filter value..."
+                      value={tempCustomVal}
+                      onChange={(e) => setTempCustomVal(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs focus:outline-none focus:border-[#0176d3]"
+                    />
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+
+          {/* Dialog Footer */}
+          <div className="flex items-center justify-end gap-2 px-4 py-2.5 bg-[#f8fafc] border-t border-slate-200">
+            <button
+              type="button"
+              onClick={handleCancelFilter}
+              className="px-3 py-1.5 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 font-semibold cursor-pointer text-xs"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleApplyFilter}
+              className="px-4 py-1.5 rounded bg-[#0176d3] text-white hover:bg-blue-700 font-semibold shadow-2xs cursor-pointer text-xs"
+            >
+              Apply
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   };
 
   const handleAddFilter = (fieldId) => {
@@ -3574,315 +4050,7 @@ export function ReportsPage() {
         </div>
 
         {/* Editing Filter Modal Dialog */}
-        {editingFilter && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-2xs p-4 animate-in fade-in duration-150">
-            <div className="bg-white rounded-md shadow-2xl max-w-sm w-full border border-slate-300 overflow-hidden text-xs">
-              {/* Dialog Header */}
-              <div className="flex items-center justify-between px-4 py-3 bg-[#f8fafc] border-b border-slate-200">
-                <h3 className="font-bold text-slate-800 text-sm">
-                  {editingFilter === 'sbu'
-                    ? 'Filter by SBU'
-                    : editingFilter === 'financialYear'
-                    ? 'Filter by Financial Year'
-                    : editingFilter === 'complaintDate'
-                    ? 'Filter by Complaint Date'
-                    : editingFilter === 'showMe'
-                    ? 'Filter by Show Me'
-                    : 'Edit Filter'}
-                </h3>
-                <button
-                  type="button"
-                  onClick={handleCancelFilter}
-                  className="text-slate-400 hover:text-slate-700 p-1 rounded cursor-pointer"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              {/* Dialog Body */}
-              <div className="p-4 space-y-4">
-                {editingFilter === 'sbu' && (
-                  <div className="space-y-3">
-                    <div>
-                      <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block mb-1">
-                        Operator
-                      </span>
-                      <div className="px-2.5 py-1.5 rounded border border-slate-200 bg-slate-50 text-slate-700 font-medium">
-                        equals
-                      </div>
-                    </div>
-
-                    <div>
-                      <div className="flex items-center justify-between mb-1.5">
-                        <span className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
-                          Select SBU(s)
-                        </span>
-                        <div className="flex items-center gap-2 text-[11px]">
-                          <button
-                            type="button"
-                            onClick={() => setTempSelectedSbus([...availableSbus])}
-                            className="text-[#0176d3] font-semibold hover:underline cursor-pointer"
-                          >
-                            Select All
-                          </button>
-                          <span className="text-slate-300">|</span>
-                          <button
-                            type="button"
-                            onClick={() => setTempSelectedSbus([])}
-                            className="text-slate-500 hover:underline cursor-pointer"
-                          >
-                            Clear
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Search SBU Input */}
-                      <div className="relative mb-2">
-                        <input
-                          type="text"
-                          placeholder="Search SBU..."
-                          value={sbuSearchQuery}
-                          onChange={(e) => setSbuSearchQuery(e.target.value)}
-                          className="w-full pl-7 pr-3 py-1.5 rounded border border-slate-300 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0176d3]"
-                        />
-                        <Search className="absolute left-2 top-2 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
-                      </div>
-
-                      <div className="space-y-1 max-h-44 overflow-y-auto border border-slate-200 rounded p-2 bg-slate-50/50">
-                        {availableSbus
-                          .filter((sbuName) =>
-                            !sbuSearchQuery || sbuName.toLowerCase().includes(sbuSearchQuery.toLowerCase())
-                          )
-                          .map((sbuName) => {
-                            const isChecked = tempSelectedSbus.includes(sbuName);
-                            return (
-                              <label
-                                key={sbuName}
-                                className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-white text-xs text-slate-800 cursor-pointer transition select-none"
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={isChecked}
-                                  onChange={(e) => {
-                                    if (e.target.checked) {
-                                      setTempSelectedSbus((prev) => Array.from(new Set([...prev, sbuName])));
-                                    } else {
-                                      setTempSelectedSbus((prev) => prev.filter((s) => s !== sbuName));
-                                    }
-                                  }}
-                                  className="rounded border-slate-300 text-[#0176d3] focus:ring-0 cursor-pointer h-3.5 w-3.5"
-                                />
-                                <span className="font-medium">{sbuName}</span>
-                              </label>
-                            );
-                          })}
-                        {availableSbus.filter((sbuName) =>
-                          !sbuSearchQuery || sbuName.toLowerCase().includes(sbuSearchQuery.toLowerCase())
-                        ).length === 0 && (
-                          <div className="text-center py-3 text-slate-400 text-xs">
-                            No SBUs match "{sbuSearchQuery}"
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Dynamic SBU Creation */}
-                    <div className="pt-2 border-t border-slate-200">
-                      <span className="text-[11px] font-semibold text-slate-600 block mb-1">
-                        Add New SBU:
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="text"
-                          placeholder="e.g. Canine Care, Poultry..."
-                          value={newSbuInput}
-                          onChange={(e) => setNewSbuInput(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              const val = newSbuInput.trim();
-                              if (!val) return;
-                              setAvailableSbus((prev) => Array.from(new Set([...prev, val])));
-                              setTempSelectedSbus((prev) => Array.from(new Set([...prev, val])));
-                              setNewSbuInput('');
-                            }
-                          }}
-                          className="flex-1 px-2.5 py-1.5 rounded border border-slate-300 text-xs focus:outline-none focus:border-[#0176d3]"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const val = newSbuInput.trim();
-                            if (!val) return;
-                            setAvailableSbus((prev) => Array.from(new Set([...prev, val])));
-                            setTempSelectedSbus((prev) => Array.from(new Set([...prev, val])));
-                            setNewSbuInput('');
-                          }}
-                          className="px-3 py-1.5 rounded bg-[#0176d3] text-white font-semibold text-xs hover:bg-blue-700 shadow-2xs cursor-pointer shrink-0"
-                        >
-                          + Add
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {editingFilter === 'financialYear' && (
-                  <div className="space-y-3">
-                    <div>
-                      <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block mb-1">
-                        Operator
-                      </span>
-                      <div className="px-2.5 py-1.5 rounded border border-slate-200 bg-slate-50 text-slate-700 font-medium">
-                        equals
-                      </div>
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider block mb-1">
-                        Fiscal Year
-                      </label>
-                      <select
-                        value={tempFy}
-                        onChange={(e) => setTempFy(e.target.value)}
-                        className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-[#0176d3]"
-                      >
-                        <option value="FY 2026">FY 2026</option>
-                        <option value="FY 2025">FY 2025</option>
-                        <option value="FY 2024">FY 2024</option>
-                        <option value="all">All Years</option>
-                      </select>
-                    </div>
-                  </div>
-                )}
-
-                {editingFilter === 'complaintDate' && (
-                  <div className="space-y-3">
-                    <div>
-                      <label className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider block mb-1">
-                        Date Range
-                      </label>
-                      <select
-                        value={tempDateType}
-                        onChange={(e) => setTempDateType(e.target.value)}
-                        className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-[#0176d3]"
-                      >
-                        <option value="this-year">This Year</option>
-                        <option value="prev-fy">Previous Financial Year</option>
-                        <option value="custom">Custom (Started Date - End Date)</option>
-                        <option value="all">All Time</option>
-                      </select>
-                    </div>
-
-                    {tempDateType === 'custom' && (
-                      <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200">
-                        <div>
-                          <label className="text-[11px] font-semibold text-slate-600 block mb-1">
-                            Started Date
-                          </label>
-                          <input
-                            type="date"
-                            value={tempStartDate}
-                            onChange={(e) => setTempStartDate(e.target.value)}
-                            className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-[#0176d3]"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[11px] font-semibold text-slate-600 block mb-1">
-                            End Date
-                          </label>
-                          <input
-                            type="date"
-                            value={tempEndDate}
-                            onChange={(e) => setTempEndDate(e.target.value)}
-                            className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-[#0176d3]"
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {editingFilter === 'showMe' && (
-                  <div className="space-y-3">
-                    <label className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider block mb-1">
-                      Scope
-                    </label>
-                    <div className="space-y-1.5 border border-slate-200 rounded p-2 bg-slate-50/50">
-                      {[
-                        { id: 'all', label: 'All complaints' },
-                        { id: 'my', label: 'My complaints' },
-                        { id: 'team', label: "My team’s complaints" },
-                      ].map((opt) => (
-                        <label
-                          key={opt.id}
-                          className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-white text-xs text-slate-800 cursor-pointer transition select-none"
-                        >
-                          <input
-                            type="radio"
-                            name="showMeTempRadio"
-                            value={opt.id}
-                            checked={tempShowMe === opt.id}
-                            onChange={() => setTempShowMe(opt.id)}
-                            className="text-[#0176d3] focus:ring-0 cursor-pointer h-3.5 w-3.5"
-                          />
-                          <span className="font-medium">{opt.label}</span>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {editingFilter?.startsWith('custom-') && (() => {
-                  const idx = parseInt(editingFilter.replace('custom-', ''), 10);
-                  const cf = builderDraft.filters.customFilters?.[idx];
-                  if (!cf) return null;
-                  return (
-                    <div className="space-y-3">
-                      <div>
-                        <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block mb-1">
-                          Operator
-                        </span>
-                        <div className="px-2.5 py-1.5 rounded border border-slate-200 bg-slate-50 text-slate-700 font-medium">
-                          equals
-                        </div>
-                      </div>
-                      <div>
-                        <label className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider block mb-1">
-                          Value for {cf.label}
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="Enter filter value..."
-                          value={tempCustomVal}
-                          onChange={(e) => setTempCustomVal(e.target.value)}
-                          className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs focus:outline-none focus:border-[#0176d3]"
-                        />
-                      </div>
-                    </div>
-                  );
-                })()}
-              </div>
-
-              {/* Dialog Footer */}
-              <div className="flex items-center justify-end gap-2 px-4 py-2.5 bg-[#f8fafc] border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={handleCancelFilter}
-                  className="px-3 py-1.5 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 font-semibold cursor-pointer text-xs"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleApplyFilter}
-                  className="px-4 py-1.5 rounded bg-[#0176d3] text-white hover:bg-blue-700 font-semibold shadow-2xs cursor-pointer text-xs"
-                >
-                  Apply
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        {renderEditFilterModal()}
       </div>
     );
   }
@@ -4227,8 +4395,12 @@ export function ReportsPage() {
 
               <button
                 type="button"
-                onClick={() => handleOpenBuilder(activeReport, 'filters')}
-                className="p-1.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-600 shadow-2xs"
+                onClick={() => setShowRightFilterSidebar((prev) => !prev)}
+                className={`p-1.5 rounded border shadow-2xs transition ${
+                  showRightFilterSidebar
+                    ? 'border-[#0176d3] bg-[#0176d3] text-white hover:bg-[#0165b8]'
+                    : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-600'
+                }`}
                 title="Filters"
               >
                 <Filter className="h-4 w-4" />
@@ -4255,7 +4427,10 @@ export function ReportsPage() {
               <div className="relative inline-flex rounded shadow-2xs">
                 <button
                   type="button"
-                  onClick={() => handleOpenBuilder(activeReport)}
+                  onClick={() => {
+                    setShowRightFilterSidebar(false);
+                    handleOpenBuilder(activeReport, 'outline');
+                  }}
                   className="px-3.5 py-1.5 border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 rounded-l transition flex items-center gap-1"
                 >
                   <Pencil className="h-3.5 w-3.5 text-slate-500" />
@@ -4276,7 +4451,10 @@ export function ReportsPage() {
                   >
                     <button
                       type="button"
-                      onClick={() => handleOpenBuilder(activeReport)}
+                      onClick={() => {
+                        setShowRightFilterSidebar(false);
+                        handleOpenBuilder(activeReport, 'outline');
+                      }}
                       className="flex items-center gap-2 w-full px-3 py-2 text-slate-700 hover:bg-slate-50 font-medium"
                     >
                       <Pencil className="h-3.5 w-3.5 text-blue-600" />
@@ -4345,7 +4523,11 @@ export function ReportsPage() {
             </div>
           </div>
 
-          {/* Salesforce Report Chart (Detailed graph view toggled via PieChart button) */}
+          {/* Main 2-Column Split: Content on Left, Right Filter Sidebar on Right */}
+          <div className="flex flex-row overflow-hidden relative">
+            {/* Left Content Area: Chart, Total Records, Table, Toggles */}
+            <div className="flex-1 min-w-0 overflow-x-auto">
+              {/* Salesforce Report Chart (Detailed graph view toggled via PieChart button) */}
           {showChart && chartInfo && chartInfo.data && chartInfo.data.length > 0 && (
             <ReportVisualChart
               report={activeReport}
@@ -4839,6 +5021,138 @@ export function ReportsPage() {
           </div>
         </div>
 
+          {/* Right Filter Sidebar (Exact match to media_1796034213718_22f3c8dc.jpg) */}
+          {showRightFilterSidebar && (
+            <aside className="w-72 bg-white border-l border-slate-300 flex flex-col shrink-0 overflow-y-auto p-3.5 space-y-3 z-10 animate-in slide-in-from-right-4 duration-150">
+              <div className="flex items-center justify-between pb-1 border-b border-slate-200">
+                <span className="text-sm font-bold text-slate-800 tracking-tight">Filters</span>
+                <button
+                  type="button"
+                  onClick={() => setShowRightFilterSidebar(false)}
+                  className="p-1 rounded hover:bg-slate-100 text-slate-500 transition cursor-pointer"
+                  title="Collapse filters"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Filter Cards Stack in View Mode */}
+              <div className="space-y-2">
+                {/* Card 1: Show Me */}
+                <div
+                  onClick={() => openEditFilter('showMe', 'viewer')}
+                  className="p-2.5 rounded bg-white border border-slate-300 hover:border-[#0176d3] shadow-2xs cursor-pointer transition select-none group"
+                >
+                  <div className="text-[11px] font-medium text-slate-500">Show Me</div>
+                  <div className="text-xs font-semibold text-[#0176d3] mt-0.5">
+                    {currentViewReport.filters.showMe === 'my'
+                      ? 'My complaints'
+                      : currentViewReport.filters.showMe === 'team'
+                      ? "My team's complaints"
+                      : 'All complaints'}
+                  </div>
+                </div>
+
+                {/* Card 2: Complaint: Created Date */}
+                <div
+                  onClick={() => openEditFilter('complaintDate', 'viewer')}
+                  className="p-2.5 rounded bg-white border border-slate-300 hover:border-[#0176d3] shadow-2xs cursor-pointer transition select-none group"
+                >
+                  <div className="text-[11px] font-medium text-slate-500">Complaint: Created Date</div>
+                  <div className="text-xs font-semibold text-[#0176d3] mt-0.5">
+                    {renderDateFilterText(currentViewReport.filters)}
+                  </div>
+                </div>
+
+                {/* Card 3: SBU */}
+                <div
+                  onClick={() => openEditFilter('sbu', 'viewer')}
+                  className="p-2.5 rounded bg-white border border-slate-300 hover:border-[#0176d3] shadow-2xs cursor-pointer transition group select-none"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="text-[11px] font-medium text-slate-500">SBU</div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRemoveFilter('sbu', 'viewer');
+                      }}
+                      className="text-slate-400 hover:text-red-600 p-0.5 rounded cursor-pointer transition"
+                      title="Delete filter"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <div className="text-xs font-semibold text-[#0176d3] mt-0.5 break-words">
+                    equals {renderSbuFilterText(currentViewReport.filters.sbu)}
+                  </div>
+                </div>
+
+                {/* Card 4: FinancialYear */}
+                <div
+                  onClick={() => openEditFilter('financialYear', 'viewer')}
+                  className="p-2.5 rounded bg-white border border-slate-300 hover:border-[#0176d3] shadow-2xs cursor-pointer transition group select-none"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                      <Lock className="h-3 w-3 text-slate-400" />
+                      <span>FinancialYear</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRemoveFilter('financialYear', 'viewer');
+                      }}
+                      className="text-slate-400 hover:text-red-600 p-0.5 rounded cursor-pointer transition"
+                      title="Delete filter"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <div className="text-xs font-semibold text-[#0176d3] mt-0.5">
+                    equals {currentViewReport.filters.financialYear || 'FY 2026'}
+                  </div>
+                </div>
+
+                {/* Card 5+: Custom Filters */}
+                {currentViewReport.filters.customFilters?.map((cf, idx) => (
+                  <div
+                    key={cf.id || idx}
+                    onClick={() => openEditFilter(`custom-${idx}`, 'viewer')}
+                    className="p-2.5 rounded bg-white border border-slate-300 hover:border-[#0176d3] shadow-2xs cursor-pointer transition group select-none"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="text-[11px] font-medium text-slate-500">{cf.label || cf.field}</div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const nextCfs = currentViewReport.filters.customFilters.filter((_, i) => i !== idx);
+                          setRuntimeOverrides((prev) => ({
+                            ...prev,
+                            [activeReport.id]: {
+                              ...(prev[activeReport.id] || {}),
+                              filters: { ...currentViewReport.filters, customFilters: nextCfs },
+                            },
+                          }));
+                        }}
+                        className="text-slate-400 hover:text-red-600 p-0.5 rounded cursor-pointer transition"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <div className="text-xs font-semibold text-[#0176d3] mt-0.5">
+                      equals {cf.value || 'All'}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </aside>
+          )}
+        </div>
+      </div>
+
         {/* Delete Confirmation Modal */}
         {reportToDelete && (
           <div
@@ -4878,6 +5192,7 @@ export function ReportsPage() {
           </div>
         )}
         {exportModalJsx}
+        {renderEditFilterModal()}
       </div>
     );
   }
