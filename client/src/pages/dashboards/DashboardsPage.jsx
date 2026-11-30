@@ -126,7 +126,7 @@ function SalesforceHorizontalBarCard({
             </div>
 
             {/* Chart Plot Area */}
-            <div className="flex max-h-[190px] overflow-y-auto pr-1">
+            <div className="flex">
               {/* Far Left: Rotated Axis Label */}
               <div className="w-5 shrink-0 flex items-center justify-center">
                 <span
@@ -140,55 +140,55 @@ function SalesforceHorizontalBarCard({
                 </span>
               </div>
 
-              {/* Middle: Y-Axis Category Names (right aligned against vertical line) */}
-              <div className="w-[120px] sm:w-[130px] shrink-0 flex flex-col justify-around pr-2 text-right">
-                {data.map((item, idx) => (
-                  <div
-                    key={idx}
-                    className="h-6 sm:h-7 flex items-center justify-end text-[10px] sm:text-[11px] text-slate-700 truncate"
-                    title={item.label}
-                  >
-                    {item.label}
-                  </div>
-                ))}
-              </div>
-
-              {/* Right: Plot Area with Vertical Dividing Line, Gridlines & Bars */}
-              <div className="flex-1 relative border-l border-slate-400 flex flex-col justify-around py-0.5 min-h-[90px]">
-                {/* Background vertical grid lines matching tick positions */}
-                <div className="absolute inset-0 pointer-events-none">
-                  {ticks.map((t) => {
-                    if (t === 0) return null; // Tick 0 is border-l
-                    const pct = (t / maxVal) * 100;
+              {/* Rows List (Scrollable, with paired label and bar on the exact same row) */}
+              <div className="flex-1 max-h-[190px] overflow-y-auto pr-1">
+                <div className="space-y-1 py-1">
+                  {data.map((item, idx) => {
+                    const widthPct = maxVal > 0 ? Math.min((item.count / maxVal) * 100, 100) : 0;
                     return (
-                      <div
-                        key={t}
-                        className="absolute top-0 bottom-0 border-r border-slate-200"
-                        style={{ left: `${pct}%` }}
-                      />
+                      <div key={idx} className="flex items-center h-6 sm:h-7 group">
+                        {/* Middle: Y-Axis Category Name */}
+                        <div
+                          className="w-[120px] sm:w-[130px] shrink-0 pr-2.5 text-right text-[10px] sm:text-[11px] text-slate-700 truncate font-medium select-none"
+                          title={item.label}
+                        >
+                          {item.label}
+                        </div>
+
+                        {/* Right: Bar Container with Border-L and Gridlines */}
+                        <div className="flex-1 relative h-full flex items-center border-l border-slate-400">
+                          {/* Background vertical grid lines matching tick positions */}
+                          <div className="absolute inset-0 pointer-events-none">
+                            {ticks.map((t) => {
+                              if (t === 0) return null;
+                              const pct = (t / maxVal) * 100;
+                              return (
+                                <div
+                                  key={t}
+                                  className="absolute top-0 bottom-0 border-r border-slate-200"
+                                  style={{ left: `${pct}%` }}
+                                />
+                              );
+                            })}
+                          </div>
+
+                          {/* Solid Blue Horizontal Bar */}
+                          {item.count > 0 && (
+                            <div
+                              className="bg-[#1b8be8] group-hover:bg-[#0176d3] h-4.5 sm:h-5 flex items-center justify-end transition-all duration-300 relative z-10 cursor-pointer"
+                              style={{ width: `${Math.max(widthPct, 6)}%` }}
+                              title={`${item.label}: ${item.count}`}
+                            >
+                              <span className="text-white text-[9px] sm:text-[10px] font-bold pr-1.5 leading-none select-none">
+                                {item.count}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
                     );
                   })}
                 </div>
-
-                {/* Solid Blue Horizontal Bars */}
-                {data.map((item, idx) => {
-                  const widthPct = Math.min((item.count / maxVal) * 100, 100);
-                  return (
-                    <div key={idx} className="relative h-6 sm:h-7 flex items-center z-10">
-                      <div
-                        className="bg-[#1b8be8] hover:bg-[#0176d3] h-4.5 sm:h-5 flex items-center justify-end transition-all duration-300"
-                        style={{ width: `${Math.max(widthPct, item.count > 0 ? 5 : 0)}%` }}
-                        title={`${item.label}: ${item.count}`}
-                      >
-                        {item.count > 0 && (
-                          <span className="text-white text-[9px] sm:text-[10px] font-bold pr-1.5 leading-none select-none">
-                            {item.count}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
               </div>
             </div>
           </div>
@@ -871,9 +871,23 @@ export function DashboardsPage() {
             c.manufacturingLocationDetail ||
             c.locDetail ||
             null,
-          creator: c.createdBy?.name || c.requester?.name || 'Unassigned',
-          product: c.reportedProduct?.name || c.productDetails?.productName || c.productName || 'Unspecified Product',
-          customer: c.customer?.name || c.complainant?.name || c.distributorName || null,
+          creator: (c.createdBy?.name || c.requester?.name || 'Unassigned').trim(),
+          product: (
+            (typeof c.reportedProduct === 'string' ? c.reportedProduct : c.reportedProduct?.name) ||
+            c.d2?.verifiedProduct?.productName ||
+            c.productDetails?.productName ||
+            c.productName ||
+            ''
+          ).trim() || 'Unspecified Product',
+          customer: (
+            (typeof c.customer === 'string' ? c.customer : c.customer?.name) ||
+            c.customer?.distributorName ||
+            c.customer?.retailerName ||
+            c.distributorName ||
+            c.complainant?.name ||
+            c.requester?.name ||
+            ''
+          ).trim() || 'Unassigned',
           failure: c.d2?.investigation?.typeOfFailure || null,
           withinSla: calculateIsWithinSla(c),
         };
@@ -1117,29 +1131,49 @@ export function DashboardsPage() {
       .sort((a, b) => b.count - a.count);
   }, [filteredComplaints]);
 
-  // Card 9: Product Wise Complaints
+  // Card 9: Product Wise Complaints - Clean aggregation & case-normalization
   const productData = useMemo(() => {
     const counts = {};
+    const labelMap = {};
+
     filteredComplaints.forEach((c) => {
-      if (c.product) {
-        counts[c.product] = (counts[c.product] || 0) + 1;
+      const p = (c.product || '').trim() || 'Unspecified Product';
+      const key = p.toLowerCase();
+      counts[key] = (counts[key] || 0) + 1;
+      // Preserve clean mixed-case/title-case label
+      if (!labelMap[key] || (p !== p.toLowerCase() && p !== p.toUpperCase())) {
+        labelMap[key] = p;
       }
     });
+
     return Object.entries(counts)
-      .map(([product, count]) => ({ label: product, count }))
+      .map(([key, count]) => ({
+        label: labelMap[key] || key,
+        count,
+      }))
       .sort((a, b) => b.count - a.count);
   }, [filteredComplaints]);
 
-  // Card 10: Customer Wise Complaints
+  // Card 10: Customer Wise Complaints - Clean aggregation & case-normalization
   const customerData = useMemo(() => {
     const counts = {};
+    const labelMap = {};
+
     filteredComplaints.forEach((c) => {
-      if (c.customer) {
-        counts[c.customer] = (counts[c.customer] || 0) + 1;
+      const cust = (c.customer || '').trim() || 'Unassigned';
+      const key = cust.toLowerCase();
+      counts[key] = (counts[key] || 0) + 1;
+      // Preserve clean mixed-case/title-case label
+      if (!labelMap[key] || (cust !== cust.toLowerCase() && cust !== cust.toUpperCase())) {
+        labelMap[key] = cust;
       }
     });
+
     return Object.entries(counts)
-      .map(([customer, count]) => ({ label: customer, count }))
+      .map(([key, count]) => ({
+        label: labelMap[key] || key,
+        count,
+      }))
       .sort((a, b) => b.count - a.count);
   }, [filteredComplaints]);
 
