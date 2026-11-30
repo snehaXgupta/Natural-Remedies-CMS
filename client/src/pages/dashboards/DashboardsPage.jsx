@@ -206,7 +206,7 @@ function SalesforceHorizontalBarCard({
   );
 }
 
-// Reusable Salesforce Vertical Bar Chart matching exact Salesforce reference design
+// Reusable Salesforce Vertical Bar Chart with Unified SVG (100% exact alignment)
 function SalesforceVerticalBarCard({
   title = 'Complaint Stage wise Overview',
   yAxisLabel = 'Record Count',
@@ -240,8 +240,42 @@ function SalesforceVerticalBarCard({
     };
   }, [maxInArray, defaultMax, defaultTicks]);
 
+  // SVG Geometry - Unified coordinate system ensures 100% mathematical alignment
+  const svgW = 560;
+  const svgH = rotateLabels ? 220 : 180;
+  const padLeft = 40;
+  const padRight = 16;
+  const padTop = 16;
+  const baselineY = rotateLabels ? 140 : 135;
+  const plotW = svgW - padLeft - padRight;
+  const plotH = baselineY - padTop;
+
+  const barWidth = useMemo(() => {
+    if (!data.length) return 20;
+    const slotW = plotW / data.length;
+    return rotateLabels ? Math.min(22, slotW * 0.55) : Math.min(48, slotW * 0.65);
+  }, [data.length, plotW, rotateLabels]);
+
+  const itemsWithCoords = useMemo(() => {
+    if (!data.length) return [];
+    const slotW = plotW / data.length;
+    return data.map((item, idx) => {
+      const centerX = padLeft + (idx + 0.5) * slotW;
+      const count = item.count || 0;
+      const h = maxVal > 0 ? (count / maxVal) * plotH : 0;
+      const barY = baselineY - h;
+      return {
+        ...item,
+        count,
+        centerX,
+        barY,
+        barH: h,
+      };
+    });
+  }, [data, plotW, plotH, padLeft, baselineY, maxVal]);
+
   return (
-    <div className="bg-white border border-slate-300 rounded-md shadow-2xs p-4 flex flex-col justify-between min-h-[300px]">
+    <div className="bg-white border border-slate-300 rounded-md shadow-2xs p-4 flex flex-col justify-between min-h-[310px]">
       <div>
         <div className="flex items-center justify-between pb-2 border-b border-slate-100">
           <h3 className="text-xs sm:text-sm font-semibold text-slate-900">{title}</h3>
@@ -253,101 +287,126 @@ function SalesforceVerticalBarCard({
           </div>
         </div>
 
-        {/* Chart Area */}
-        <div className="pt-3 pb-1">
-          <div className="flex">
-            {/* Far Left: Rotated Y-Axis Label "Record Count" */}
-            <div className="w-5 shrink-0 flex items-center justify-center">
-              <span
-                className="text-[9px] sm:text-[10px] text-slate-500 font-normal whitespace-nowrap select-none"
-                style={{
-                  writingMode: 'vertical-rl',
-                  transform: 'rotate(180deg)',
-                }}
-              >
-                {yAxisLabel}
-              </span>
-            </div>
+        {/* Unified SVG Chart Area */}
+        <div className="pt-2 pb-1 relative w-full">
+          <svg
+            viewBox={`0 0 ${svgW} ${svgH}`}
+            className="w-full h-auto overflow-visible select-none"
+          >
+            {/* Y-Axis Label: "Record Count" */}
+            <text
+              x={12}
+              y={padTop + plotH / 2}
+              textAnchor="middle"
+              transform={`rotate(-90 12 ${padTop + plotH / 2})`}
+              fontSize="10"
+              fill="#64748b"
+              fontFamily="inherit"
+            >
+              {yAxisLabel}
+            </text>
 
-            {/* Y-Axis Tick Numbers */}
-            <div className="w-6 shrink-0 flex flex-col justify-between items-end pr-1.5 h-36 text-[9px] sm:text-[10px] text-slate-500 font-normal select-none py-0.5">
-              {ticks.map((t) => (
-                <span key={t} className="leading-none">{t}</span>
-              ))}
-            </div>
-
-            {/* Plot Area with Horizontal Gridlines & Vertical Bars */}
-            <div className="flex-1 relative h-36 border-b border-slate-300">
-              {/* Background Horizontal Grid Lines at ticks */}
-              <div className="absolute inset-0 pointer-events-none flex flex-col justify-between py-0.5">
-                {ticks.map((t, idx) => (
-                  <div
-                    key={t}
-                    className={`w-full ${idx === ticks.length - 1 ? 'border-b border-slate-300' : 'border-b border-slate-200'}`}
+            {/* Horizontal Gridlines & Y-Axis Tick Numbers */}
+            {ticks.map((t) => {
+              const y = baselineY - (maxVal > 0 ? (t / maxVal) * plotH : 0);
+              return (
+                <g key={t}>
+                  <line
+                    x1={padLeft}
+                    x2={svgW - padRight}
+                    y1={y}
+                    y2={y}
+                    stroke={t === 0 ? '#94a3b8' : '#e2e8f0'}
+                    strokeWidth={t === 0 ? '1.25' : '1'}
                   />
-                ))}
-              </div>
-
-              {/* Bars Container */}
-              <div className="absolute inset-0 flex items-end justify-around px-2 z-10">
-                {data.map((item) => {
-                  const heightPct = Math.min((item.count / maxVal) * 100, 100);
-                  const isSmall = heightPct < 15;
-                  return (
-                    <div
-                      key={item.label}
-                      className={`flex-1 ${rotateLabels ? 'max-w-[24px]' : 'max-w-[54px]'} mx-0.5 h-full flex items-end justify-center group`}
-                    >
-                      <div
-                        className="w-full bg-[#1b8be8] hover:bg-[#0176d3] transition-all duration-300 flex items-center justify-center relative cursor-pointer"
-                        style={{ height: `${Math.max(heightPct, item.count > 0 ? 4 : 0)}%` }}
-                        title={`${item.label}: ${item.count}`}
-                      >
-                        {item.count > 0 && (
-                          <span
-                            className={`text-white text-[9px] sm:text-[10px] font-bold select-none ${
-                              isSmall ? 'absolute -top-4 text-slate-900' : ''
-                            }`}
-                          >
-                            {item.count}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* Bottom X-Axis: Labels & Axis Title */}
-          <div className="flex">
-            <div className="w-11 shrink-0" />
-            <div className="flex-1">
-              <div className={`flex justify-around px-2 pt-1.5 ${rotateLabels ? 'h-20 items-start overflow-visible' : ''}`}>
-                {data.map((item) => (
-                  <div
-                    key={item.label}
-                    className={`flex-1 ${rotateLabels ? 'max-w-[24px]' : 'max-w-[54px]'} mx-0.5 text-center select-none`}
-                    title={item.label}
+                  <text
+                    x={padLeft - 7}
+                    y={y + 3.5}
+                    textAnchor="end"
+                    fontSize="10"
+                    fill="#64748b"
+                    fontFamily="inherit"
                   >
-                    {rotateLabels ? (
-                      <div className="text-[8.5px] sm:text-[9.5px] text-slate-700 font-medium whitespace-nowrap transform -rotate-45 origin-top-right text-right -translate-x-1">
-                        {item.label.length > 12 ? `${item.label.slice(0, 11)}...` : item.label}
-                      </div>
-                    ) : (
-                      <div className="text-[10px] sm:text-[11px] text-slate-700 font-medium truncate">
-                        {item.label}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-              <div className="text-center text-[10px] text-slate-500 font-medium pt-1 select-none">
-                {xAxisLabel}
-              </div>
-            </div>
-          </div>
+                    {t}
+                  </text>
+                </g>
+              );
+            })}
+
+            {/* Vertical Bars and Count Labels */}
+            {itemsWithCoords.map((item) => {
+              const isSmall = item.barH < 18;
+              return (
+                <g key={item.label} className="cursor-pointer group">
+                  <title>{`${item.label}: ${item.count}`}</title>
+                  {/* Bar */}
+                  {item.count > 0 && (
+                    <rect
+                      x={item.centerX - barWidth / 2}
+                      y={item.barY}
+                      width={barWidth}
+                      height={item.barH}
+                      rx="2"
+                      fill="#1b8be8"
+                      className="hover:fill-[#0176d3] transition-colors"
+                    />
+                  )}
+
+                  {/* Count Label inside or above bar */}
+                  {item.count > 0 && (
+                    <text
+                      x={item.centerX}
+                      y={isSmall ? item.barY - 4 : item.barY + 12}
+                      textAnchor="middle"
+                      fontSize={isSmall ? '10' : '9.5'}
+                      fontWeight="700"
+                      fill={isSmall ? '#1e293b' : '#ffffff'}
+                    >
+                      {item.count}
+                    </text>
+                  )}
+
+                  {/* X-Axis Label: Mathematically pinned to the EXACT center of the bar */}
+                  {rotateLabels ? (
+                    <text
+                      x={item.centerX}
+                      y={baselineY + 12}
+                      textAnchor="end"
+                      transform={`rotate(-40 ${item.centerX} ${baselineY + 12})`}
+                      fontSize="9.5"
+                      fontWeight="500"
+                      fill="#475569"
+                    >
+                      {item.label.length > 12 ? `${item.label.slice(0, 11)}...` : item.label}
+                    </text>
+                  ) : (
+                    <text
+                      x={item.centerX}
+                      y={baselineY + 15}
+                      textAnchor="middle"
+                      fontSize="10"
+                      fontWeight="500"
+                      fill="#475569"
+                    >
+                      {item.label}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+
+            {/* X-Axis Title */}
+            <text
+              x={padLeft + plotW / 2}
+              y={svgH - 3}
+              textAnchor="middle"
+              fontSize="10"
+              fontWeight="500"
+              fill="#64748b"
+            >
+              {xAxisLabel}
+            </text>
+          </svg>
         </div>
       </div>
 
@@ -362,7 +421,7 @@ function SalesforceVerticalBarCard({
   );
 }
 
-// Reusable Salesforce Filled Line / Area Chart matching exact Salesforce reference design
+// Reusable Salesforce Filled Line / Area Chart with Unified SVG (100% exact alignment)
 function SalesforceAreaLineCard({
   title = 'Complaints by Type of Failure',
   yAxisLabel = 'Record Count',
@@ -382,33 +441,40 @@ function SalesforceAreaLineCard({
     if (maxInArray === 0 || maxInArray <= defaultMax) {
       return { ticks: defaultTicks, maxVal: defaultMax };
     }
-    const step = Math.ceil(maxInArray / 2);
-    const max = step * 2;
+    const numSteps = Math.max(defaultTicks.length - 1, 2);
+    const step = Math.ceil(maxInArray / numSteps);
+    const max = step * numSteps;
+    const generatedTicks = [];
+    for (let i = numSteps; i >= 0; i--) {
+      generatedTicks.push(step * i);
+    }
     return {
-      ticks: [max, step, 0],
+      ticks: generatedTicks,
       maxVal: max,
     };
   }, [maxInArray, defaultMax, defaultTicks]);
 
-  const svgW = 540;
-  const svgH = 150;
-  const padLeft = 24;
-  const padRight = 24;
-  const padTop = 22;
-  const padBottom = 22;
+  // Unified SVG Geometry
+  const svgW = 560;
+  const svgH = 220;
+  const padLeft = 40;
+  const padRight = 20;
+  const padTop = 18;
+  const baselineY = 140;
   const plotW = svgW - padLeft - padRight;
-  const plotH = svgH - padTop - padBottom;
+  const plotH = baselineY - padTop;
 
   const points = useMemo(() => {
     if (!data.length) return [];
     const stepX = data.length > 1 ? plotW / (data.length - 1) : 0;
     return data.map((d, i) => {
       const x = padLeft + i * stepX;
-      const yRatio = maxVal > 0 ? d.count / maxVal : 0;
-      const y = padTop + (1 - yRatio) * plotH;
-      return { ...d, x, y };
+      const count = d.count || 0;
+      const yRatio = maxVal > 0 ? count / maxVal : 0;
+      const y = baselineY - yRatio * plotH;
+      return { ...d, count, x, y };
     });
-  }, [data, plotW, plotH, maxVal]);
+  }, [data, plotW, plotH, padLeft, baselineY, maxVal]);
 
   const linePath = useMemo(() => {
     if (!points.length) return '';
@@ -417,14 +483,14 @@ function SalesforceAreaLineCard({
 
   const areaPath = useMemo(() => {
     if (!points.length) return '';
-    const baselineY = (padTop + plotH).toFixed(1);
+    const bY = baselineY.toFixed(1);
     const firstX = points[0].x.toFixed(1);
     const lastX = points[points.length - 1].x.toFixed(1);
-    return `${linePath} L ${lastX},${baselineY} L ${firstX},${baselineY} Z`;
-  }, [linePath, points, padTop, plotH]);
+    return `${linePath} L ${lastX},${bY} L ${firstX},${bY} Z`;
+  }, [linePath, points, baselineY]);
 
   return (
-    <div className="bg-white border border-slate-300 rounded-md shadow-2xs p-4 flex flex-col justify-between min-h-[300px]">
+    <div className="bg-white border border-slate-300 rounded-md shadow-2xs p-4 flex flex-col justify-between min-h-[310px]">
       <div>
         <div className="flex items-center justify-between pb-2 border-b border-slate-100">
           <h3 className="text-xs sm:text-sm font-semibold text-slate-900">{title}</h3>
@@ -436,110 +502,120 @@ function SalesforceAreaLineCard({
           </div>
         </div>
 
-        {/* Chart Area */}
-        <div className="pt-3 pb-1">
-          <div className="flex">
-            {/* Far Left: Rotated Y-Axis Label "Record Count" */}
-            <div className="w-5 shrink-0 flex items-center justify-center">
-              <span
-                className="text-[9px] sm:text-[10px] text-slate-500 font-normal whitespace-nowrap select-none"
-                style={{
-                  writingMode: 'vertical-rl',
-                  transform: 'rotate(180deg)',
-                }}
-              >
-                {yAxisLabel}
-              </span>
-            </div>
+        {/* Unified SVG Area */}
+        <div className="pt-2 pb-1 relative w-full">
+          <svg
+            viewBox={`0 0 ${svgW} ${svgH}`}
+            className="w-full h-auto overflow-visible select-none"
+          >
+            <defs>
+              <linearGradient id="failureAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#1b8be8" stopOpacity="0.28" />
+                <stop offset="100%" stopColor="#1b8be8" stopOpacity="0.02" />
+              </linearGradient>
+            </defs>
 
-            {/* Y-Axis Tick Numbers */}
-            <div className="w-6 shrink-0 flex flex-col justify-between items-end pr-1.5 h-36 text-[9px] sm:text-[10px] text-slate-500 font-normal select-none py-0.5">
-              {ticks.map((t) => (
-                <span key={t} className="leading-none">{t}</span>
-              ))}
-            </div>
+            {/* Y-Axis Label: "Record Count" */}
+            <text
+              x={12}
+              y={padTop + plotH / 2}
+              textAnchor="middle"
+              transform={`rotate(-90 12 ${padTop + plotH / 2})`}
+              fontSize="10"
+              fill="#64748b"
+              fontFamily="inherit"
+            >
+              {yAxisLabel}
+            </text>
 
-            {/* SVG Plot Area with Area Gradient & Line */}
-            <div className="flex-1 relative h-36 border-b border-slate-300">
-              {/* Background Horizontal Grid Lines at ticks */}
-              <div className="absolute inset-0 pointer-events-none flex flex-col justify-between py-0.5">
-                {ticks.map((t, idx) => (
-                  <div
-                    key={t}
-                    className={`w-full ${idx === ticks.length - 1 ? 'border-b border-slate-300' : 'border-b border-slate-200'}`}
+            {/* Horizontal Gridlines & Y-Axis Tick Numbers */}
+            {ticks.map((t) => {
+              const y = baselineY - (maxVal > 0 ? (t / maxVal) * plotH : 0);
+              return (
+                <g key={t}>
+                  <line
+                    x1={padLeft}
+                    x2={svgW - padRight}
+                    y1={y}
+                    y2={y}
+                    stroke={t === 0 ? '#94a3b8' : '#e2e8f0'}
+                    strokeWidth={t === 0 ? '1.25' : '1'}
                   />
-                ))}
-              </div>
-
-              {/* Line & Area SVG Overlay */}
-              <svg
-                viewBox={`0 0 ${svgW} ${svgH}`}
-                className="w-full h-full absolute inset-0 z-10 overflow-visible"
-                preserveAspectRatio="none"
-              >
-                <defs>
-                  <linearGradient id="failureAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#1b8be8" stopOpacity="0.25" />
-                    <stop offset="100%" stopColor="#1b8be8" stopOpacity="0.03" />
-                  </linearGradient>
-                </defs>
-
-                {/* Shaded Area */}
-                {areaPath && (
-                  <path d={areaPath} fill="url(#failureAreaGrad)" />
-                )}
-
-                {/* Solid Line */}
-                {linePath && (
-                  <path d={linePath} fill="none" stroke="#1b8be8" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-                )}
-
-                {/* Data Points (Dots) & Numeric Labels */}
-                {points.map((p, i) => (
-                  <g key={i}>
-                    {/* Circle Dot */}
-                    <circle cx={p.x} cy={p.y} r="3.5" fill="#1b8be8" stroke="#ffffff" strokeWidth="1.5" />
-                    {/* Count Value above dot */}
-                    <text
-                      x={p.x}
-                      y={p.y - 7}
-                      textAnchor="middle"
-                      fontSize="10"
-                      fontWeight="600"
-                      fill="#1e293b"
-                    >
-                      {p.count}
-                    </text>
-                  </g>
-                ))}
-              </svg>
-            </div>
-          </div>
-
-          {/* Bottom X-Axis: Rotated Labels & Axis Title */}
-          <div className="flex">
-            <div className="w-11 shrink-0" />
-            <div className="flex-1">
-              <div className="flex justify-between px-2 pt-1.5 h-20 items-start overflow-visible">
-                {data.map((item) => (
-                  <div
-                    key={item.label}
-                    className="flex-1 mx-0.5 text-center select-none"
-                    title={item.label}
+                  <text
+                    x={padLeft - 7}
+                    y={y + 3.5}
+                    textAnchor="end"
+                    fontSize="10"
+                    fill="#64748b"
+                    fontFamily="inherit"
                   >
-                    <div
-                      className="text-[9px] text-slate-600 font-medium whitespace-nowrap transform -rotate-45 origin-top-right text-right -translate-x-1"
-                    >
-                      {item.label.length > 12 ? `${item.label.slice(0, 11)}...` : item.label}
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <div className="text-center text-[10px] text-slate-500 font-medium pt-1 select-none">
-                {xAxisLabel}
-              </div>
-            </div>
-          </div>
+                    {t}
+                  </text>
+                </g>
+              );
+            })}
+
+            {/* Area Path */}
+            {areaPath && <path d={areaPath} fill="url(#failureAreaGrad)" />}
+
+            {/* Solid Line Path */}
+            {linePath && (
+              <path
+                d={linePath}
+                fill="none"
+                stroke="#1b8be8"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            )}
+
+            {/* Data Points, Count Values, and Rotated X Labels (ALL EXACTLY AT p.x) */}
+            {points.map((p, i) => (
+              <g key={i}>
+                <title>{`${p.label}: ${p.count}`}</title>
+                {/* Point circle */}
+                <circle cx={p.x} cy={p.y} r="3.5" fill="#1b8be8" stroke="#ffffff" strokeWidth="1.5" />
+
+                {/* Count value directly above point */}
+                <text
+                  x={p.x}
+                  y={p.y - 7}
+                  textAnchor="middle"
+                  fontSize="10"
+                  fontWeight="600"
+                  fill="#1e293b"
+                >
+                  {p.count}
+                </text>
+
+                {/* Rotated X Label: EXACTLY AT p.x */}
+                <text
+                  x={p.x}
+                  y={baselineY + 12}
+                  textAnchor="end"
+                  transform={`rotate(-40 ${p.x} ${baselineY + 12})`}
+                  fontSize="9"
+                  fontWeight="500"
+                  fill="#475569"
+                >
+                  {p.label.length > 12 ? `${p.label.slice(0, 11)}...` : p.label}
+                </text>
+              </g>
+            ))}
+
+            {/* X-Axis Title */}
+            <text
+              x={padLeft + plotW / 2}
+              y={svgH - 3}
+              textAnchor="middle"
+              fontSize="10"
+              fontWeight="500"
+              fill="#64748b"
+            >
+              {xAxisLabel}
+            </text>
+          </svg>
         </div>
       </div>
 
@@ -870,17 +946,26 @@ export function DashboardsPage() {
     ];
     const counts = {};
     STANDARD_FAILURES.forEach((f) => { counts[f] = 0; });
+    const dynamicFailures = [];
+
     filteredComplaints.forEach((c) => {
       if (c.failure) {
-        const match = STANDARD_FAILURES.find(
-          (sf) => sf.toLowerCase() === c.failure.toLowerCase()
-        );
+        const fClean = c.failure.trim().toLowerCase().replace(/\s*\(.*?\)/g, '').replace(/s$/, '');
+        const match = STANDARD_FAILURES.find((sf) => {
+          const sfClean = sf.toLowerCase().replace(/\s*\(.*?\)/g, '').replace(/s$/, '');
+          return sfClean === fClean || sf.toLowerCase().includes(fClean) || fClean.includes(sfClean);
+        });
         const key = match || c.failure;
-        if (counts[key] === undefined) counts[key] = 0;
+        if (counts[key] === undefined) {
+          counts[key] = 0;
+          dynamicFailures.push(key);
+        }
         counts[key] += 1;
       }
     });
-    return STANDARD_FAILURES.map((f) => ({
+
+    const allKeys = [...STANDARD_FAILURES, ...dynamicFailures];
+    return allKeys.map((f) => ({
       label: f,
       count: counts[f] || 0,
     }));
