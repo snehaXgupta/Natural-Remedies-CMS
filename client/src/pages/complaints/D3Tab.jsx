@@ -1641,22 +1641,7 @@ export function D3Tab({ complaint, review, refreshKey, onChanged, onApprove, onR
     }
   };
 
-  if (state.loading) return <Loading label="Loading analysis" />;
-  if (state.error) return <ErrorState message={state.error} onRetry={load} />;
   const d3 = state.data;
-  if (!d3.analysis) {
-    if (complaint.stage === 'D3' || ['D3_IN_PROGRESS', 'D3_PENDING_APPROVAL', 'D3_REWORK', 'D3_APPROVED'].includes(complaint.status)) {
-      return (
-        <div className="rounded border border-blue-200 bg-blue-50/70 p-4 text-xs text-slate-700 space-y-2">
-          <p className="font-semibold text-blue-900">Initializing Stage D3 Analysis Workspace...</p>
-          <p>The complaint has moved to D3. Click below to load the root cause analysis tools (Why-Why & Fishbone).</p>
-          <Button size="sm" onClick={load}>Load D3 Workspace</Button>
-        </div>
-      );
-    }
-    return <p className="text-ink-muted">{complaint.status === 'D2_COMPLETED' ? 'D2 is complete. The First Responsible Person starts the analysis from the next-step panel.' : 'The root cause analysis opens after D2 is completed.'}</p>;
-  }
-  const { canEdit } = d3;
 
   const allCapas = useMemo(() => {
     return d3?.capas || (d3?.rootCauses || []).flatMap((rc) => rc.capas || rc.capaRecords || []);
@@ -1669,6 +1654,22 @@ export function D3Tab({ complaint, review, refreshKey, onChanged, onApprove, onR
       (d3?.review?.status || '').toUpperCase() === 'APPROVED'
     );
   }, [allCapas, d3?.review]);
+
+  if (state.loading) return <Loading label="Loading analysis" />;
+  if (state.error) return <ErrorState message={state.error} onRetry={load} />;
+  if (!d3?.analysis) {
+    if (complaint.stage === 'D3' || ['D3_IN_PROGRESS', 'D3_PENDING_APPROVAL', 'D3_REWORK', 'D3_APPROVED'].includes(complaint.status)) {
+      return (
+        <div className="rounded border border-blue-200 bg-blue-50/70 p-4 text-xs text-slate-700 space-y-2">
+          <p className="font-semibold text-blue-900">Initializing Stage D3 Analysis Workspace...</p>
+          <p>The complaint has moved to D3. Click below to load the root cause analysis tools (Why-Why & Fishbone).</p>
+          <Button size="sm" onClick={load}>Load D3 Workspace</Button>
+        </div>
+      );
+    }
+    return <p className="text-ink-muted">{complaint.status === 'D2_COMPLETED' ? 'D2 is complete. The First Responsible Person starts the analysis from the next-step panel.' : 'The root cause analysis opens after D2 is completed.'}</p>;
+  }
+  const { canEdit } = d3;
 
   return (
     <div className="space-y-4">
