@@ -995,12 +995,32 @@ function calculateStageSla(startTime, endTime, targetHours, isCompleted) {
 }
 
 // Intelligent Report Filtering Engine
-function getCategoryFilteredComplaints(report, pool) {
+function getCategoryFilteredComplaints(report, pool, currentUser) {
   if (!report) return pool;
   const n = (report.name || '').toLowerCase().trim();
   const f = report.filters || {};
 
   let filtered = [...pool];
+
+  // Show Me Filter: 'all' | 'my' | 'team'
+  if (f.showMe === 'my') {
+    filtered = filtered.filter((c) => {
+      if (!currentUser) return true;
+      const uid = String(currentUser.id || currentUser._id || '');
+      const uname = (currentUser.name || currentUser.username || '').toLowerCase();
+      const cUser = (c.requestedBy || c.ownerName || c.createdByName || '').toLowerCase();
+      const cUid = String(c.createdById || '');
+      return (uid && cUid === uid) || (uname && cUser.includes(uname));
+    });
+  } else if (f.showMe === 'team') {
+    filtered = filtered.filter((c) => {
+      if (!currentUser) return true;
+      const uDept = (currentUser.department || currentUser.team || currentUser.sbu || '').toLowerCase();
+      if (!uDept) return true;
+      const cDept = (c.department || c.sbu || c.team || '').toLowerCase();
+      return cDept.includes(uDept) || uDept.includes(cDept);
+    });
+  }
 
   // Apply Custom Report Builder Filters
   if (f.status === 'open') {
@@ -1055,9 +1075,32 @@ function getCategoryFilteredComplaints(report, pool) {
     });
   }
 
-  // Complaint Date Filter ("On or after 01-Apr-2026")
-  if (f.complaintDateOnOrAfter) {
-    const minTime = new Date(f.complaintDateOnOrAfter).getTime();
+  // Complaint / Created Date Filter
+  if (f.complaintDateType === 'prev-fy' || f.complaintDate === 'Previous Financial Year') {
+    const startPrev = new Date('2025-04-01T00:00:00Z').getTime();
+    const endPrev = new Date('2026-03-31T23:59:59Z').getTime();
+    filtered = filtered.filter((c) => {
+      const fy = (c.financialYear || '').toLowerCase();
+      if (fy.includes('2025') || fy.includes('fy25') || fy.includes('fy 25')) return true;
+      if (c.createdDateRaw) {
+        const t = new Date(c.createdDateRaw).getTime();
+        return !isNaN(t) && t >= startPrev && t <= endPrev;
+      }
+      return false;
+    });
+  } else if (f.complaintDateType === 'custom') {
+    const minTime = f.startDate ? new Date(f.startDate + 'T00:00:00Z').getTime() : 0;
+    const maxTime = f.endDate ? new Date(f.endDate + 'T23:59:59Z').getTime() : Infinity;
+    filtered = filtered.filter((c) => {
+      if (!c.createdDateRaw) return true;
+      const t = new Date(c.createdDateRaw).getTime();
+      if (isNaN(t)) return true;
+      return t >= minTime && t <= maxTime;
+    });
+  } else if (f.complaintDateType === 'all' || f.complaintDate === 'All Time') {
+    // No date restriction
+  } else if (f.complaintDateType === 'this-year' || f.complaintDate === 'This Year' || f.complaintDateOnOrAfter) {
+    const minTime = f.complaintDateOnOrAfter ? new Date(f.complaintDateOnOrAfter).getTime() : new Date('2026-04-01T00:00:00Z').getTime();
     if (!isNaN(minTime)) {
       filtered = filtered.filter((c) => {
         const t = c.createdDateRaw ? new Date(c.createdDateRaw).getTime() : 0;
@@ -1385,6 +1428,16 @@ export function ReportsPage() {
   const [isAddFilterOpen, setIsAddFilterOpen] = useState(false);
   const [addFilterSearch, setAddFilterSearch] = useState('');
 
+  // Temporary filter draft state for Cancel/Apply dialogs
+  const [tempShowMe, setTempShowMe] = useState('all');
+  const [tempDateType, setTempDateType] = useState('this-year');
+  const [tempStartDate, setTempStartDate] = useState('2026-04-01');
+  const [tempEndDate, setTempEndDate] = useState('2027-03-31');
+  const [tempSelectedSbus, setTempSelectedSbus] = useState(['AHP - Rumicare']);
+  const [sbuSearchQuery, setSbuSearchQuery] = useState('');
+  const [tempFy, setTempFy] = useState('FY 2026');
+  const [tempCustomVal, setTempCustomVal] = useState('');
+
   // Modals & Navigation
   const [newReportModalOpen, setNewReportModalOpen] = useState(false);
   const [newFolderModalOpen, setNewFolderModalOpen] = useState(false);
@@ -1458,64 +1511,120 @@ export function ReportsPage() {
     return String(sbu);
   };
 
-  const handleToggleSbu = (sbuName, checked) => {
-    setBuilderDraft((prev) => {
-      const current = Array.isArray(prev.filters?.sbu)
-        ? [...prev.filters.sbu]
-        : [prev.filters?.sbu || 'AHP - Rumicare'];
-      let next;
-      if (checked) {
-        next = Array.from(new Set([...current, sbuName]));
-      } else {
-        next = current.filter((s) => s !== sbuName);
+  const renderDateFilterText = (f) => {
+    if (!f) return 'This Year';
+    if (f.complaintDateType === 'prev-fy' || f.complaintDate === 'Previous Financial Year') {
+      return 'Previous Financial Year';
+    }
+    if (f.complaintDateType === 'custom') {
+      return `${f.startDate || 'Start'} to ${f.endDate || 'End'}`;
+    }
+    if (f.complaintDateType === 'all' || f.complaintDate === 'All Time') {
+      return 'All Time';
+    }
+    if (f.complaintDateType === 'this-year' || f.complaintDate === 'This Year') {
+      return 'This Year';
+    }
+    return f.complaintDate || 'This Year';
+  };
+
+  const openEditFilter = (filterType) => {
+    const f = builderDraft?.filters || {};
+    if (filterType === 'showMe') {
+      setTempShowMe(f.showMe || 'all');
+    } else if (filterType === 'complaintDate') {
+      const dt = f.complaintDateType || (
+        f.complaintDate === 'Previous Financial Year'
+          ? 'prev-fy'
+          : f.complaintDate === 'All Time'
+          ? 'all'
+          : f.complaintDate?.includes('to')
+          ? 'custom'
+          : 'this-year'
+      );
+      setTempDateType(dt);
+      setTempStartDate(f.startDate || '2026-04-01');
+      setTempEndDate(f.endDate || '2027-03-31');
+    } else if (filterType === 'sbu') {
+      const sbus = Array.isArray(f.sbu)
+        ? [...f.sbu]
+        : [f.sbu || 'AHP - Rumicare'];
+      setTempSelectedSbus(sbus.length > 0 ? sbus : ['AHP - Rumicare']);
+      setSbuSearchQuery('');
+    } else if (filterType === 'financialYear') {
+      setTempFy(f.financialYear || 'FY 2026');
+    } else if (filterType?.startsWith('custom-')) {
+      const idx = parseInt(filterType.replace('custom-', ''), 10);
+      const cf = f.customFilters?.[idx];
+      setTempCustomVal(cf?.value === 'All' ? '' : (cf?.value || ''));
+    }
+    setEditingFilter(filterType);
+  };
+
+  const handleApplyFilter = () => {
+    if (editingFilter === 'showMe') {
+      setBuilderDraft((prev) => ({
+        ...prev,
+        filters: { ...prev.filters, showMe: tempShowMe },
+      }));
+    } else if (editingFilter === 'complaintDate') {
+      let label = 'This Year';
+      let onOrAfter = '2026-04-01';
+      if (tempDateType === 'prev-fy') {
+        label = 'Previous Financial Year';
+        onOrAfter = null;
+      } else if (tempDateType === 'this-year') {
+        label = 'This Year';
+        onOrAfter = '2026-04-01';
+      } else if (tempDateType === 'custom') {
+        label = `${tempStartDate || 'Start'} to ${tempEndDate || 'End'}`;
+        onOrAfter = tempStartDate || null;
+      } else if (tempDateType === 'all') {
+        label = 'All Time';
+        onOrAfter = null;
       }
-      return {
+      setBuilderDraft((prev) => ({
         ...prev,
         filters: {
           ...prev.filters,
-          sbu: next,
+          complaintDate: label,
+          complaintDateType: tempDateType,
+          complaintDateOnOrAfter: onOrAfter,
+          startDate: tempStartDate,
+          endDate: tempEndDate,
         },
-      };
-    });
-  };
-
-  const handleSelectAllSbus = () => {
-    setBuilderDraft((prev) => ({
-      ...prev,
-      filters: {
-        ...prev.filters,
-        sbu: [...availableSbus],
-      },
-    }));
-  };
-
-  const handleClearSbus = () => {
-    setBuilderDraft((prev) => ({
-      ...prev,
-      filters: {
-        ...prev.filters,
-        sbu: [],
-      },
-    }));
-  };
-
-  const handleAddNewSbu = () => {
-    const val = newSbuInput.trim();
-    if (!val) return;
-    setAvailableSbus((prev) => Array.from(new Set([...prev, val])));
-    setBuilderDraft((prev) => {
-      const current = Array.isArray(prev.filters?.sbu)
-        ? [...prev.filters.sbu]
-        : [prev.filters?.sbu || 'AHP - Rumicare'];
-      return {
+      }));
+    } else if (editingFilter === 'sbu') {
+      setBuilderDraft((prev) => ({
         ...prev,
         filters: {
           ...prev.filters,
-          sbu: Array.from(new Set([...current, val])),
+          sbu: tempSelectedSbus.length > 0 ? tempSelectedSbus : ['AHP - Rumicare'],
         },
-      };
-    });
-    setNewSbuInput('');
+      }));
+    } else if (editingFilter === 'financialYear') {
+      setBuilderDraft((prev) => ({
+        ...prev,
+        filters: { ...prev.filters, financialYear: tempFy },
+      }));
+    } else if (editingFilter?.startsWith('custom-')) {
+      const idx = parseInt(editingFilter.replace('custom-', ''), 10);
+      setBuilderDraft((prev) => {
+        const nextCfs = [...(prev.filters.customFilters || [])];
+        if (nextCfs[idx]) {
+          nextCfs[idx] = { ...nextCfs[idx], value: tempCustomVal || 'All' };
+        }
+        return {
+          ...prev,
+          filters: { ...prev.filters, customFilters: nextCfs },
+        };
+      });
+    }
+    setEditingFilter(null);
+  };
+
+  const handleCancelFilter = () => {
+    setEditingFilter(null);
   };
 
   const handleRemoveFilter = (filterKey) => {
@@ -1699,6 +1808,8 @@ export function ReportsPage() {
         locationDetail: locDetail,
         contactPerson: contactPerson,
         financialYear: finYear,
+        createdById: c.createdBy?._id || c.createdBy?.id || c.userId || c.requester?._id || c.requester?.id,
+        department: c.department || c.requester?.department || c.createdBy?.department || c.sbu || sbuVal,
         acknowledgement:
           c.acknowledgement?.remarks ||
           (c.acknowledgement?.approvedAt
@@ -1840,7 +1951,8 @@ export function ReportsPage() {
       groupBy: grp,
       filters: {
         showMe: 'all',
-        complaintDate: 'On or after 01-Apr-2026',
+        complaintDate: 'This Year',
+        complaintDateType: 'this-year',
         complaintDateOnOrAfter: '2026-04-01',
         financialYear: 'FY 2026',
         sbu: ['AHP - Rumicare'],
@@ -1853,8 +1965,8 @@ export function ReportsPage() {
   // Filtered complaints matching the current view report
   const activeReportRows = useMemo(() => {
     if (!currentViewReport) return [];
-    return getCategoryFilteredComplaints(currentViewReport, mappedAllComplaints);
-  }, [currentViewReport, mappedAllComplaints]);
+    return getCategoryFilteredComplaints(currentViewReport, mappedAllComplaints, user);
+  }, [currentViewReport, mappedAllComplaints, user]);
 
   // Group active report rows according to first groupBy field
   const groupedData = useMemo(() => {
@@ -1924,7 +2036,8 @@ export function ReportsPage() {
       groupBy: [...(runtime?.groupBy || target.groupBy || [getDefaultGroupByForReport(target.id, target.name)])],
       filters: {
         showMe: 'all',
-        complaintDate: 'On or after 01-Apr-2026',
+        complaintDate: 'This Year',
+        complaintDateType: 'this-year',
         complaintDateOnOrAfter: '2026-04-01',
         financialYear: 'FY 2026',
         sbu: ['AHP - Rumicare'],
@@ -2409,7 +2522,7 @@ export function ReportsPage() {
       groupBy: builderDraft.groupBy,
       filters: builderDraft.filters,
     };
-    const previewComplaints = updatePreviewAuto ? getCategoryFilteredComplaints(builderReportRef, mappedAllComplaints) : [];
+    const previewComplaints = updatePreviewAuto ? getCategoryFilteredComplaints(builderReportRef, mappedAllComplaints, user) : [];
 
     const builderNested3LevelData = (() => {
       if (builderGroupFieldIds.length !== 3) return null;
@@ -2912,29 +3025,33 @@ export function ReportsPage() {
                 <div className="space-y-2">
                   {/* Card 1: Show Me */}
                   <div
-                    onClick={() => setEditingFilter('showMe')}
+                    onClick={() => openEditFilter('showMe')}
                     className="p-2.5 rounded bg-white border border-slate-300 hover:border-[#0176d3] shadow-2xs cursor-pointer transition select-none group"
                   >
                     <div className="text-[11px] font-medium text-slate-500">Show Me</div>
                     <div className="text-xs font-semibold text-[#0176d3] mt-0.5">
-                      {builderDraft.filters.showMe === 'my' ? 'My complaints' : 'All complaints'}
+                      {builderDraft.filters.showMe === 'my'
+                        ? 'My complaints'
+                        : builderDraft.filters.showMe === 'team'
+                        ? "My team's complaints"
+                        : 'All complaints'}
                     </div>
                   </div>
 
                   {/* Card 2: Complaint date */}
                   <div
-                    onClick={() => setEditingFilter('complaintDate')}
+                    onClick={() => openEditFilter('complaintDate')}
                     className="p-2.5 rounded bg-white border border-slate-300 hover:border-[#0176d3] shadow-2xs cursor-pointer transition select-none group"
                   >
                     <div className="text-[11px] font-medium text-slate-500">Complaint date</div>
                     <div className="text-xs font-semibold text-[#0176d3] mt-0.5">
-                      {builderDraft.filters.complaintDate || 'On or after 01-Apr-2026'}
+                      {renderDateFilterText(builderDraft.filters)}
                     </div>
                   </div>
 
                   {/* Card 3: Locked FinancialYear */}
                   <div
-                    onClick={() => setEditingFilter('financialYear')}
+                    onClick={() => openEditFilter('financialYear')}
                     className="p-2.5 rounded bg-white border border-slate-300 hover:border-[#0176d3] shadow-2xs cursor-pointer transition group select-none"
                   >
                     <div className="flex items-center justify-between">
@@ -2961,7 +3078,7 @@ export function ReportsPage() {
 
                   {/* Card 4: SBU (Default AHP - Rumicare, Dynamic Multi-Select) */}
                   <div
-                    onClick={() => setEditingFilter('sbu')}
+                    onClick={() => openEditFilter('sbu')}
                     className="p-2.5 rounded bg-white border border-slate-300 hover:border-[#0176d3] shadow-2xs cursor-pointer transition group select-none"
                   >
                     <div className="flex items-center justify-between">
@@ -2987,7 +3104,7 @@ export function ReportsPage() {
                   {builderDraft.filters.customFilters?.map((cf, idx) => (
                     <div
                       key={cf.id || idx}
-                      onClick={() => setEditingFilter(`custom-${idx}`)}
+                      onClick={() => openEditFilter(`custom-${idx}`)}
                       className="p-2.5 rounded bg-white border border-slate-300 hover:border-[#0176d3] shadow-2xs cursor-pointer transition group select-none"
                     >
                       <div className="flex items-center justify-between">
@@ -3475,7 +3592,7 @@ export function ReportsPage() {
                 </h3>
                 <button
                   type="button"
-                  onClick={() => setEditingFilter(null)}
+                  onClick={handleCancelFilter}
                   className="text-slate-400 hover:text-slate-700 p-1 rounded cursor-pointer"
                 >
                   <X className="h-4 w-4" />
@@ -3503,7 +3620,7 @@ export function ReportsPage() {
                         <div className="flex items-center gap-2 text-[11px]">
                           <button
                             type="button"
-                            onClick={handleSelectAllSbus}
+                            onClick={() => setTempSelectedSbus([...availableSbus])}
                             className="text-[#0176d3] font-semibold hover:underline cursor-pointer"
                           >
                             Select All
@@ -3511,7 +3628,7 @@ export function ReportsPage() {
                           <span className="text-slate-300">|</span>
                           <button
                             type="button"
-                            onClick={handleClearSbus}
+                            onClick={() => setTempSelectedSbus([])}
                             className="text-slate-500 hover:underline cursor-pointer"
                           >
                             Clear
@@ -3519,27 +3636,53 @@ export function ReportsPage() {
                         </div>
                       </div>
 
+                      {/* Search SBU Input */}
+                      <div className="relative mb-2">
+                        <input
+                          type="text"
+                          placeholder="Search SBU..."
+                          value={sbuSearchQuery}
+                          onChange={(e) => setSbuSearchQuery(e.target.value)}
+                          className="w-full pl-7 pr-3 py-1.5 rounded border border-slate-300 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0176d3]"
+                        />
+                        <Search className="absolute left-2 top-2 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
+                      </div>
+
                       <div className="space-y-1 max-h-44 overflow-y-auto border border-slate-200 rounded p-2 bg-slate-50/50">
-                        {availableSbus.map((sbuName) => {
-                          const currentList = Array.isArray(builderDraft.filters.sbu)
-                            ? builderDraft.filters.sbu
-                            : [builderDraft.filters.sbu || 'AHP - Rumicare'];
-                          const isChecked = currentList.includes(sbuName);
-                          return (
-                            <label
-                              key={sbuName}
-                              className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-white text-xs text-slate-800 cursor-pointer transition select-none"
-                            >
-                              <input
-                                type="checkbox"
-                                checked={isChecked}
-                                onChange={(e) => handleToggleSbu(sbuName, e.target.checked)}
-                                className="rounded border-slate-300 text-[#0176d3] focus:ring-0 cursor-pointer h-3.5 w-3.5"
-                              />
-                              <span className="font-medium">{sbuName}</span>
-                            </label>
-                          );
-                        })}
+                        {availableSbus
+                          .filter((sbuName) =>
+                            !sbuSearchQuery || sbuName.toLowerCase().includes(sbuSearchQuery.toLowerCase())
+                          )
+                          .map((sbuName) => {
+                            const isChecked = tempSelectedSbus.includes(sbuName);
+                            return (
+                              <label
+                                key={sbuName}
+                                className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-white text-xs text-slate-800 cursor-pointer transition select-none"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={isChecked}
+                                  onChange={(e) => {
+                                    if (e.target.checked) {
+                                      setTempSelectedSbus((prev) => Array.from(new Set([...prev, sbuName])));
+                                    } else {
+                                      setTempSelectedSbus((prev) => prev.filter((s) => s !== sbuName));
+                                    }
+                                  }}
+                                  className="rounded border-slate-300 text-[#0176d3] focus:ring-0 cursor-pointer h-3.5 w-3.5"
+                                />
+                                <span className="font-medium">{sbuName}</span>
+                              </label>
+                            );
+                          })}
+                        {availableSbus.filter((sbuName) =>
+                          !sbuSearchQuery || sbuName.toLowerCase().includes(sbuSearchQuery.toLowerCase())
+                        ).length === 0 && (
+                          <div className="text-center py-3 text-slate-400 text-xs">
+                            No SBUs match "{sbuSearchQuery}"
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -3557,14 +3700,24 @@ export function ReportsPage() {
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') {
                               e.preventDefault();
-                              handleAddNewSbu();
+                              const val = newSbuInput.trim();
+                              if (!val) return;
+                              setAvailableSbus((prev) => Array.from(new Set([...prev, val])));
+                              setTempSelectedSbus((prev) => Array.from(new Set([...prev, val])));
+                              setNewSbuInput('');
                             }
                           }}
                           className="flex-1 px-2.5 py-1.5 rounded border border-slate-300 text-xs focus:outline-none focus:border-[#0176d3]"
                         />
                         <button
                           type="button"
-                          onClick={handleAddNewSbu}
+                          onClick={() => {
+                            const val = newSbuInput.trim();
+                            if (!val) return;
+                            setAvailableSbus((prev) => Array.from(new Set([...prev, val])));
+                            setTempSelectedSbus((prev) => Array.from(new Set([...prev, val])));
+                            setNewSbuInput('');
+                          }}
                           className="px-3 py-1.5 rounded bg-[#0176d3] text-white font-semibold text-xs hover:bg-blue-700 shadow-2xs cursor-pointer shrink-0"
                         >
                           + Add
@@ -3589,13 +3742,8 @@ export function ReportsPage() {
                         Fiscal Year
                       </label>
                       <select
-                        value={builderDraft.filters.financialYear || 'FY 2026'}
-                        onChange={(e) =>
-                          setBuilderDraft((prev) => ({
-                            ...prev,
-                            filters: { ...prev.filters, financialYear: e.target.value },
-                          }))
-                        }
+                        value={tempFy}
+                        onChange={(e) => setTempFy(e.target.value)}
                         className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-[#0176d3]"
                       >
                         <option value="FY 2026">FY 2026</option>
@@ -3614,25 +3762,43 @@ export function ReportsPage() {
                         Date Range
                       </label>
                       <select
-                        value={builderDraft.filters.complaintDate || 'On or after 01-Apr-2026'}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setBuilderDraft((prev) => ({
-                            ...prev,
-                            filters: {
-                              ...prev.filters,
-                              complaintDate: val,
-                              complaintDateOnOrAfter: val.includes('01-Apr-2026') ? '2026-04-01' : null,
-                            },
-                          }));
-                        }}
+                        value={tempDateType}
+                        onChange={(e) => setTempDateType(e.target.value)}
                         className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-[#0176d3]"
                       >
-                        <option value="On or after 01-Apr-2026">On or after 01-Apr-2026</option>
-                        <option value="Current FY 2026">Current FY 2026</option>
-                        <option value="All Time">All Time</option>
+                        <option value="this-year">This Year</option>
+                        <option value="prev-fy">Previous Financial Year</option>
+                        <option value="custom">Custom (Started Date - End Date)</option>
+                        <option value="all">All Time</option>
                       </select>
                     </div>
+
+                    {tempDateType === 'custom' && (
+                      <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200">
+                        <div>
+                          <label className="text-[11px] font-semibold text-slate-600 block mb-1">
+                            Started Date
+                          </label>
+                          <input
+                            type="date"
+                            value={tempStartDate}
+                            onChange={(e) => setTempStartDate(e.target.value)}
+                            className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-[#0176d3]"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[11px] font-semibold text-slate-600 block mb-1">
+                            End Date
+                          </label>
+                          <input
+                            type="date"
+                            value={tempEndDate}
+                            onChange={(e) => setTempEndDate(e.target.value)}
+                            className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-[#0176d3]"
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -3641,37 +3807,27 @@ export function ReportsPage() {
                     <label className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider block mb-1">
                       Scope
                     </label>
-                    <div className="space-y-2">
-                      <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-800">
-                        <input
-                          type="radio"
-                          name="showMeRadio"
-                          checked={builderDraft.filters.showMe !== 'my'}
-                          onChange={() =>
-                            setBuilderDraft((prev) => ({
-                              ...prev,
-                              filters: { ...prev.filters, showMe: 'all' },
-                            }))
-                          }
-                          className="text-[#0176d3] focus:ring-0 cursor-pointer"
-                        />
-                        <span className="font-medium">All complaints</span>
-                      </label>
-                      <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-800">
-                        <input
-                          type="radio"
-                          name="showMeRadio"
-                          checked={builderDraft.filters.showMe === 'my'}
-                          onChange={() =>
-                            setBuilderDraft((prev) => ({
-                              ...prev,
-                              filters: { ...prev.filters, showMe: 'my' },
-                            }))
-                          }
-                          className="text-[#0176d3] focus:ring-0 cursor-pointer"
-                        />
-                        <span className="font-medium">My complaints</span>
-                      </label>
+                    <div className="space-y-1.5 border border-slate-200 rounded p-2 bg-slate-50/50">
+                      {[
+                        { id: 'all', label: 'All complaints' },
+                        { id: 'my', label: 'My complaints' },
+                        { id: 'team', label: "My team’s complaints" },
+                      ].map((opt) => (
+                        <label
+                          key={opt.id}
+                          className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-white text-xs text-slate-800 cursor-pointer transition select-none"
+                        >
+                          <input
+                            type="radio"
+                            name="showMeTempRadio"
+                            value={opt.id}
+                            checked={tempShowMe === opt.id}
+                            onChange={() => setTempShowMe(opt.id)}
+                            className="text-[#0176d3] focus:ring-0 cursor-pointer h-3.5 w-3.5"
+                          />
+                          <span className="font-medium">{opt.label}</span>
+                        </label>
+                      ))}
                     </div>
                   </div>
                 )}
@@ -3697,18 +3853,8 @@ export function ReportsPage() {
                         <input
                           type="text"
                           placeholder="Enter filter value..."
-                          value={cf.value === 'All' ? '' : cf.value}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setBuilderDraft((prev) => {
-                              const nextCfs = [...(prev.filters.customFilters || [])];
-                              nextCfs[idx] = { ...cf, value: val || 'All' };
-                              return {
-                                ...prev,
-                                filters: { ...prev.filters, customFilters: nextCfs },
-                              };
-                            });
-                          }}
+                          value={tempCustomVal}
+                          onChange={(e) => setTempCustomVal(e.target.value)}
                           className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs focus:outline-none focus:border-[#0176d3]"
                         />
                       </div>
@@ -3721,15 +3867,15 @@ export function ReportsPage() {
               <div className="flex items-center justify-end gap-2 px-4 py-2.5 bg-[#f8fafc] border-t border-slate-200">
                 <button
                   type="button"
-                  onClick={() => setEditingFilter(null)}
-                  className="px-3 py-1.5 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 font-semibold cursor-pointer"
+                  onClick={handleCancelFilter}
+                  className="px-3 py-1.5 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 font-semibold cursor-pointer text-xs"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
-                  onClick={() => setEditingFilter(null)}
-                  className="px-4 py-1.5 rounded bg-[#0176d3] text-white hover:bg-blue-700 font-semibold shadow-2xs cursor-pointer"
+                  onClick={handleApplyFilter}
+                  className="px-4 py-1.5 rounded bg-[#0176d3] text-white hover:bg-blue-700 font-semibold shadow-2xs cursor-pointer text-xs"
                 >
                   Apply
                 </button>
