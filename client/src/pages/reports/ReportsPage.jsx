@@ -3154,16 +3154,39 @@ export function ReportsPage() {
         });
         const fieldDef = AVAILABLE_GROUP_FIELDS.find((f) => f.id === primaryG);
         const groupLabel = fieldDef?.label || primaryG;
-        const sorted = Object.entries(counts)
-          .map(([label, count]) => ({ label, count }))
-          .sort((a, b) => b.count - a.count);
+
+        let sorted = [];
+        const isMonthWise =
+          primaryG === 'createdMonthYear' ||
+          activeReport.id === 'rep-35' ||
+          (activeReport.name || '').toLowerCase().includes('month wise');
+
+        if (isMonthWise) {
+          // Sort chronologically by Financial Year months (April -> March)
+          const MONTH_ORDER = [
+            'april', 'may', 'june', 'july', 'august', 'september',
+            'october', 'november', 'december', 'january', 'february', 'march',
+          ];
+          sorted = Object.entries(counts).map(([label, count]) => ({ label, count }));
+          sorted.sort((a, b) => {
+            const idxA = MONTH_ORDER.findIndex((m) => a.label.toLowerCase().includes(m));
+            const idxB = MONTH_ORDER.findIndex((m) => b.label.toLowerCase().includes(m));
+            if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+            return a.label.localeCompare(b.label);
+          });
+        } else {
+          sorted = Object.entries(counts)
+            .map(([label, count]) => ({ label, count }))
+            .sort((a, b) => b.count - a.count);
+        }
 
         const isHorizontal =
-          sorted.length > 5 ||
-          primaryG.toLowerCase().includes('product') ||
-          primaryG.toLowerCase().includes('distributor') ||
-          primaryG.toLowerCase().includes('customer') ||
-          primaryG.toLowerCase().includes('location');
+          !isMonthWise &&
+          (sorted.length > 5 ||
+            primaryG.toLowerCase().includes('product') ||
+            primaryG.toLowerCase().includes('distributor') ||
+            primaryG.toLowerCase().includes('customer') ||
+            primaryG.toLowerCase().includes('location'));
 
         return {
           data: sorted,
