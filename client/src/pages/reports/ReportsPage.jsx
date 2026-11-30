@@ -441,17 +441,23 @@ function getDefaultColumnsForReport(repId, repName) {
   if (n.includes('raised by')) {
     return ['requestedBy', 'complaintNo', 'productName', 'createdDate', 'stage', 'status'];
   }
+  if (n.includes('sbu') || repId === 'rep-34') {
+    return ['sbu', 'complaintNo', 'productName', 'distributor', 'stage', 'status', 'createdDate'];
+  }
   if (n.includes('product wise') || repId === 'rep-31') {
-    return ['complaintNo', 'complaintId', 'distributor', 'complaintDescription', 'complaintDate', 'financialYear'];
+    return ['productName', 'complaintNo', 'complaintId', 'distributor', 'complaintDescription', 'complaintDate', 'financialYear'];
   }
   if (n.includes('customer wise') || repId === 'rep-32') {
-    return ['complaintNo', 'complaintId', 'ownerName', 'financialYear'];
+    return ['distributor', 'complaintNo', 'complaintId', 'ownerName', 'financialYear'];
   }
-  if (n.includes('stage')) {
+  if (n.includes('month wise') || repId === 'rep-35') {
+    return ['createdMonthYear', 'complaintNo', 'productName', 'distributor', 'stage', 'status'];
+  }
+  if (n.includes('stage') || repId === 'rep-33') {
     return ['stage', 'complaintNo', 'productName', 'daysOpen', 'status'];
   }
-  if (n.includes('failure')) {
-    return ['complaintNo', 'productName', 'typeOfFailure', 'manufacturingLocation', 'stage'];
+  if (n.includes('failure') || repId === 'rep-36') {
+    return ['typeOfFailure', 'complaintNo', 'productName', 'manufacturingLocation', 'stage'];
   }
   if (n.includes('efficacy')) {
     return ['complaintNo', 'productName', 'category', 'batchNumber', 'stage', 'daysOpen'];
@@ -510,9 +516,11 @@ function getDefaultGroupByForReport(repId, repName) {
     return [];
   }
   if (n.includes('raised by')) return ['requestedBy'];
-  if (n.includes('product wise')) return ['productName'];
-  if (n.includes('customer wise')) return ['distributor'];
-  if (n.includes('stage')) return ['stage'];
+  if (n.includes('sbu') || repId === 'rep-34') return ['sbu'];
+  if (n.includes('product wise') || repId === 'rep-31') return ['productName'];
+  if (n.includes('customer wise') || repId === 'rep-32') return ['distributor'];
+  if (n.includes('failure') || repId === 'rep-36') return ['typeOfFailure'];
+  if (n.includes('stage') || repId === 'rep-33') return ['stage'];
   return ['createdMonthYear'];
 }
 
@@ -1253,6 +1261,8 @@ export function ReportsPage() {
   const [isBuilderMode, setIsBuilderMode] = useState(false); // Salesforce Report Builder View (Edit Mode)
   const [builderDraft, setBuilderDraft] = useState(null); // Draft being edited in Builder
   const [runtimeOverrides, setRuntimeOverrides] = useState({}); // Per-report runtime overrides from "Run" (not saved)
+  const [draggedColIdx, setDraggedColIdx] = useState(null);
+  const [draggedGrpIdx, setDraggedGrpIdx] = useState(null);
 
   // Automatically open report if reportId or id query param is present
   const reportParamId = searchParams.get('reportId') || searchParams.get('id');
@@ -1586,8 +1596,23 @@ export function ReportsPage() {
         cols = ['complaintNo', 'productName', 'distributor'];
         grp = [];
       } else if (activeReport.id === 'rep-33' || repName.includes('stage wise overview')) {
-        cols = ['complaintNo', 'productName', 'daysOpen', 'status'];
+        cols = ['stage', 'complaintNo', 'productName', 'daysOpen', 'status'];
         grp = ['stage'];
+      } else if (activeReport.id === 'rep-34' || repName.includes("sbu's wise") || repName.includes('sbu wise')) {
+        cols = ['sbu', 'complaintNo', 'productName', 'distributor', 'stage', 'status', 'createdDate'];
+        grp = ['sbu'];
+      } else if (activeReport.id === 'rep-35' || repName.includes('month wise')) {
+        cols = ['createdMonthYear', 'complaintNo', 'productName', 'distributor', 'stage', 'status'];
+        grp = ['createdMonthYear'];
+      } else if (activeReport.id === 'rep-36' || repName.includes('type of failure')) {
+        cols = ['typeOfFailure', 'complaintNo', 'productName', 'manufacturingLocation', 'stage'];
+        grp = ['typeOfFailure'];
+      } else if (activeReport.id === 'rep-31' || repName.includes('product wise')) {
+        cols = ['productName', 'complaintNo', 'distributor', 'complaintDescription', 'complaintDate', 'financialYear'];
+        grp = ['productName'];
+      } else if (activeReport.id === 'rep-32' || repName.includes('customer wise')) {
+        cols = ['distributor', 'complaintNo', 'ownerName', 'financialYear'];
+        grp = ['distributor'];
       }
     }
 
@@ -1753,6 +1778,24 @@ export function ReportsPage() {
     }));
     setIsAddColumnOpen(false);
     setColumnSearchQuery('');
+  };
+
+  const handleMoveColumn = (fromIdx, toIdx) => {
+    if (!builderDraft?.columns) return;
+    if (toIdx < 0 || toIdx >= builderDraft.columns.length) return;
+    const next = [...builderDraft.columns];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
+    setBuilderDraft((prev) => ({ ...prev, columns: next }));
+  };
+
+  const handleMoveGroup = (fromIdx, toIdx) => {
+    if (!builderDraft?.groupBy) return;
+    if (toIdx < 0 || toIdx >= builderDraft.groupBy.length) return;
+    const next = [...builderDraft.groupBy];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
+    setBuilderDraft((prev) => ({ ...prev, groupBy: next }));
   };
 
   // Builder Group operations
@@ -2366,26 +2409,70 @@ export function ReportsPage() {
                   {/* Active Group Pills */}
                   {builderDraft.groupBy.length > 0 ? (
                     <div className="space-y-1.5 mb-2">
-                      {builderDraft.groupBy.map((gid) => {
+                      {builderDraft.groupBy.map((gid, gIdx) => {
                         const gObj =
                           AVAILABLE_GROUP_FIELDS.find((g) => g.id === gid) || { id: gid, label: gid };
                         return (
                           <div
                             key={gid}
-                            className="flex items-center justify-between px-2.5 py-1.5 rounded bg-white border border-slate-300 text-xs shadow-2xs group"
+                            draggable
+                            onDragStart={(e) => {
+                              setDraggedGrpIdx(gIdx);
+                              e.dataTransfer.effectAllowed = 'move';
+                            }}
+                            onDragOver={(e) => {
+                              e.preventDefault();
+                              e.dataTransfer.dropEffect = 'move';
+                            }}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              if (draggedGrpIdx !== null && draggedGrpIdx !== gIdx) {
+                                handleMoveGroup(draggedGrpIdx, gIdx);
+                              }
+                              setDraggedGrpIdx(null);
+                            }}
+                            onDragEnd={() => setDraggedGrpIdx(null)}
+                            className={`flex items-center justify-between px-2.5 py-1.5 rounded bg-white border text-xs shadow-2xs transition select-none cursor-grab active:cursor-grabbing ${
+                              draggedGrpIdx === gIdx
+                                ? 'border-[#0176d3] bg-blue-50/50 opacity-60'
+                                : 'border-slate-300 hover:border-slate-400'
+                            }`}
                           >
-                            <div className="flex items-center gap-1.5 text-slate-700">
-                              <GripVertical className="h-3 w-3 text-slate-400" />
-                              <span className="font-medium">{gObj.label}</span>
+                            <div className="flex items-center gap-1.5 text-slate-700 truncate pr-2 min-w-0">
+                              <GripVertical className="h-3.5 w-3.5 text-slate-400 shrink-0 cursor-grab" />
+                              <span className="font-semibold text-[11px] text-slate-400 w-4 text-center shrink-0">
+                                {gIdx + 1}
+                              </span>
+                              <span className="font-medium truncate text-slate-800">{gObj.label}</span>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveGroupItem(gid)}
-                              className="text-slate-400 hover:text-slate-700 p-0.5 rounded"
-                              title="Remove Group"
-                            >
-                              <X className="h-3 w-3" />
-                            </button>
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              <button
+                                type="button"
+                                disabled={gIdx === 0}
+                                onClick={() => handleMoveGroup(gIdx, gIdx - 1)}
+                                className="text-slate-400 hover:text-slate-700 disabled:opacity-20 disabled:hover:text-slate-400 p-0.5 rounded cursor-pointer disabled:cursor-not-allowed"
+                                title="Move Up"
+                              >
+                                <ChevronUp className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={gIdx === builderDraft.groupBy.length - 1}
+                                onClick={() => handleMoveGroup(gIdx, gIdx + 1)}
+                                className="text-slate-400 hover:text-slate-700 disabled:opacity-20 disabled:hover:text-slate-400 p-0.5 rounded cursor-pointer disabled:cursor-not-allowed"
+                                title="Move Down"
+                              >
+                                <ChevronDown className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveGroupItem(gid)}
+                                className="text-slate-400 hover:text-red-600 p-0.5 rounded ml-1 cursor-pointer"
+                                title="Remove Group"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            </div>
                           </div>
                         );
                       })}
@@ -2466,23 +2553,67 @@ export function ReportsPage() {
 
                   {/* Selected Column Pills List */}
                   <div className="space-y-1.5">
-                    {activeCols.map((c) => (
+                    {activeCols.map((c, idx) => (
                       <div
                         key={c.id}
-                        className="flex items-center justify-between px-2.5 py-1.5 rounded bg-white border border-slate-300 text-xs shadow-2xs hover:border-slate-400 transition"
+                        draggable
+                        onDragStart={(e) => {
+                          setDraggedColIdx(idx);
+                          e.dataTransfer.effectAllowed = 'move';
+                        }}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = 'move';
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          if (draggedColIdx !== null && draggedColIdx !== idx) {
+                            handleMoveColumn(draggedColIdx, idx);
+                          }
+                          setDraggedColIdx(null);
+                        }}
+                        onDragEnd={() => setDraggedColIdx(null)}
+                        className={`flex items-center justify-between px-2.5 py-1.5 rounded bg-white border text-xs shadow-2xs transition select-none cursor-grab active:cursor-grabbing ${
+                          draggedColIdx === idx
+                            ? 'border-[#0176d3] bg-blue-50/50 opacity-60'
+                            : 'border-slate-300 hover:border-slate-400'
+                        }`}
                       >
-                        <div className="flex items-center gap-1.5 text-slate-700 truncate pr-2">
-                          <GripVertical className="h-3 w-3 text-slate-400 shrink-0" />
-                          <span className="font-medium truncate">{c.label}</span>
+                        <div className="flex items-center gap-1.5 text-slate-700 truncate pr-2 min-w-0">
+                          <GripVertical className="h-3.5 w-3.5 text-slate-400 shrink-0 cursor-grab" />
+                          <span className="font-semibold text-[11px] text-slate-400 w-4 text-center shrink-0">
+                            {idx + 1}
+                          </span>
+                          <span className="font-medium truncate text-slate-800">{c.label}</span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveColumn(c.id)}
-                          className="text-slate-400 hover:text-slate-700 p-0.5 rounded shrink-0"
-                          title="Remove Column"
-                        >
-                          <X className="h-3 w-3" />
-                        </button>
+                        <div className="flex items-center gap-0.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => handleMoveColumn(idx, idx - 1)}
+                            className="text-slate-400 hover:text-slate-700 disabled:opacity-20 disabled:hover:text-slate-400 p-0.5 rounded cursor-pointer disabled:cursor-not-allowed"
+                            title="Move Up"
+                          >
+                            <ChevronUp className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === activeCols.length - 1}
+                            onClick={() => handleMoveColumn(idx, idx + 1)}
+                            className="text-slate-400 hover:text-slate-700 disabled:opacity-20 disabled:hover:text-slate-400 p-0.5 rounded cursor-pointer disabled:cursor-not-allowed"
+                            title="Move Down"
+                          >
+                            <ChevronDown className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveColumn(c.id)}
+                            className="text-slate-400 hover:text-red-600 p-0.5 rounded ml-1 cursor-pointer"
+                            title="Remove Column"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
