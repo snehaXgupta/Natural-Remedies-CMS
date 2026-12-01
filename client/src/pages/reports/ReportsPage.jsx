@@ -46,6 +46,7 @@ import {
 } from 'lucide-react';
 import { reportApi, complaintApi } from '../../api/endpoints.js';
 import { useAuth } from '../../auth/AuthContext.jsx';
+import { SearchableCombobox, filterAndSortOptions } from '../../components/SearchableCombobox.jsx';
 
 // ============================================================================
 // MASTER AVAILABLE FIELDS (Exact Salesforce Lightning Schema)
@@ -1455,6 +1456,7 @@ export function ReportsPage() {
   const [builderTab, setBuilderTab] = useState('outline'); // 'outline' | 'filters'
   const [updatePreviewAuto, setUpdatePreviewAuto] = useState(true);
   const [columnSearchQuery, setColumnSearchQuery] = useState('');
+  const [groupSearchQuery, setGroupSearchQuery] = useState('');
   const [isAddColumnOpen, setIsAddColumnOpen] = useState(false);
   const [isAddGroupOpen, setIsAddGroupOpen] = useState(false);
 
@@ -1775,11 +1777,11 @@ export function ReportsPage() {
         onClick={handleCancelFilter}
       >
         <div
-          className="bg-white rounded-md shadow-2xl max-w-sm w-full border border-slate-300 overflow-hidden text-xs relative animate-in zoom-in-95 duration-100"
+          className="bg-white rounded-md shadow-2xl max-w-sm w-full border border-slate-300 overflow-visible text-xs relative animate-in zoom-in-95 duration-100"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Dialog Header */}
-          <div className="flex items-center justify-between px-4 py-3 bg-[#f8fafc] border-b border-slate-200">
+          <div className="flex items-center justify-between px-4 py-3 bg-[#f8fafc] border-b border-slate-200 rounded-t-md">
             <h3 className="font-bold text-slate-800 text-sm">
               {editingFilter === 'sbu' || editingFilter === 'stage'
                 ? 'Filter By'
@@ -2007,12 +2009,22 @@ export function ReportsPage() {
                   <div className="relative mb-2">
                     <input
                       type="text"
-                      placeholder="Search..."
+                      placeholder="Search SBU..."
                       value={sbuSearchQuery}
                       onChange={(e) => setSbuSearchQuery(e.target.value)}
-                      className="w-full pl-7 pr-3 py-1.5 rounded border border-slate-300 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0176d3]"
+                      className="w-full pl-7 pr-7 py-1.5 rounded border border-slate-300 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0176d3]"
                     />
                     <Search className="absolute left-2 top-2 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
+                    {sbuSearchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSbuSearchQuery('')}
+                        className="absolute right-2 top-2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                        title="Clear search"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
 
                   {/* SBU List with checkmarks */}
@@ -2035,12 +2047,10 @@ export function ReportsPage() {
                       <span>All</span>
                     </div>
 
-                    {availableSbus
-                      .filter((sbuName) => {
-                        if (showOnlySelectedSbus && !tempSelectedSbus.includes(sbuName)) return false;
-                        if (!sbuSearchQuery) return true;
-                        return sbuName.toLowerCase().includes(sbuSearchQuery.toLowerCase());
-                      })
+                    {filterAndSortOptions(
+                      availableSbus.filter((sbuName) => !showOnlySelectedSbus || tempSelectedSbus.includes(sbuName)),
+                      sbuSearchQuery
+                    )
                       .map((sbuName) => {
                         const isChecked = tempSelectedSbus.includes(sbuName);
                         return (
@@ -2195,12 +2205,22 @@ export function ReportsPage() {
                   <div className="relative mb-2">
                     <input
                       type="text"
-                      placeholder="Search..."
+                      placeholder="Search Stage..."
                       value={stageSearchQuery}
                       onChange={(e) => setStageSearchQuery(e.target.value)}
-                      className="w-full pl-7 pr-3 py-1.5 rounded border border-slate-300 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0176d3]"
+                      className="w-full pl-7 pr-7 py-1.5 rounded border border-slate-300 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0176d3]"
                     />
                     <Search className="absolute left-2 top-2 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
+                    {stageSearchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setStageSearchQuery('')}
+                        className="absolute right-2 top-2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                        title="Clear search"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
 
                   {/* Stage List with checkmarks */}
@@ -2223,12 +2243,10 @@ export function ReportsPage() {
                       <span>All</span>
                     </div>
 
-                    {AVAILABLE_STAGES
-                      .filter((stg) => {
-                        if (showOnlySelectedStages && !tempSelectedStages.includes(stg)) return false;
-                        if (!stageSearchQuery) return true;
-                        return stg.toLowerCase().includes(stageSearchQuery.toLowerCase());
-                      })
+                    {filterAndSortOptions(
+                      AVAILABLE_STAGES.filter((stg) => !showOnlySelectedStages || tempSelectedStages.includes(stg)),
+                      stageSearchQuery
+                    )
                       .map((stg) => {
                         const isChecked = tempSelectedStages.includes(stg);
                         return (
@@ -2293,6 +2311,13 @@ export function ReportsPage() {
               const idx = parseInt(editingFilter.replace('custom-', ''), 10);
               const cf = targetFilters.customFilters?.[idx];
               if (!cf) return null;
+              const fieldOptions = Array.from(
+                new Set(
+                  (mappedAllComplaints || [])
+                    .map((row) => String(row[cf.field] || '').trim())
+                    .filter((v) => v && v !== '—' && v !== '-')
+                )
+              );
               return (
                 <div className="space-y-3">
                   <div>
@@ -2307,12 +2332,17 @@ export function ReportsPage() {
                     <label className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider block mb-1">
                       Value for {cf.label}
                     </label>
-                    <input
-                      type="text"
-                      placeholder="Enter filter value..."
-                      value={tempCustomVal}
-                      onChange={(e) => setTempCustomVal(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs focus:outline-none focus:border-[#0176d3]"
+                    <SearchableCombobox
+                      items={fieldOptions}
+                      search={tempCustomVal}
+                      selectedKey={tempCustomVal}
+                      onSearchChange={(val) => setTempCustomVal(val)}
+                      onClear={() => setTempCustomVal('')}
+                      onSelect={(val) => setTempCustomVal(val)}
+                      showSearchIcon
+                      placeholder={`Search or enter ${cf.label.toLowerCase()}...`}
+                      emptyText={fieldOptions.length ? `No values matching "${tempCustomVal}" — Apply will filter by typed text` : 'Type any filter value'}
+                      inputClassName="h-8"
                     />
                   </div>
                 </div>
@@ -2321,7 +2351,7 @@ export function ReportsPage() {
           </div>
 
           {/* Dialog Footer */}
-          <div className="flex items-center justify-end gap-2 px-4 py-2.5 bg-[#f8fafc] border-t border-slate-200">
+          <div className="flex items-center justify-end gap-2 px-4 py-2.5 bg-[#f8fafc] border-t border-slate-200 rounded-b-md">
             <button
               type="button"
               onClick={handleCancelFilter}
@@ -3540,30 +3570,26 @@ export function ReportsPage() {
                     <p className="text-[11px] text-slate-400 italic mb-2">No row grouping selected.</p>
                   )}
 
-                  {/* Add Group Combobox */}
-                  <div className="relative">
-                    <button
-                      type="button"
-                      onClick={() => setIsAddGroupOpen(!isAddGroupOpen)}
-                      className="w-full flex items-center justify-between px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs text-slate-600 hover:border-slate-400 transition"
-                    >
-                      <span>Add group...</span>
-                      <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
-                    </button>
-                    {isAddGroupOpen && (
-                      <div className="absolute top-9 left-0 right-0 z-40 bg-white border border-slate-300 rounded shadow-lg py-1 max-h-48 overflow-y-auto text-xs animate-in fade-in">
-                        {AVAILABLE_GROUP_FIELDS.filter((g) => !builderDraft.groupBy.includes(g.id)).map((g) => (
-                          <div
-                            key={g.id}
-                            onClick={() => handleAddGroup(g.id)}
-                            className="px-3 py-1.5 hover:bg-slate-100 cursor-pointer text-slate-700 font-medium"
-                          >
-                            {g.label}
-                          </div>
-                        ))}
+                  {/* Add Group Searchable Combobox */}
+                  <SearchableCombobox
+                    items={AVAILABLE_GROUP_FIELDS.filter((g) => !builderDraft.groupBy.includes(g.id))}
+                    search={groupSearchQuery}
+                    onSearchChange={setGroupSearchQuery}
+                    onSelect={(g) => handleAddGroup(g.id)}
+                    getKey={(g) => g.id}
+                    getLabel={(g) => g.label}
+                    showSearchIcon
+                    clearOnSelect
+                    placeholder="Add group..."
+                    emptyText={groupSearchQuery ? `No groups match "${groupSearchQuery}"` : 'All groups added'}
+                    inputClassName="h-8"
+                    zIndexClass="z-40"
+                    renderItem={(g) => (
+                      <div className="px-3 py-1.5 flex items-center justify-between text-xs text-slate-700">
+                        <span className="font-medium">{g.label}</span>
                       </div>
                     )}
-                  </div>
+                  />
                 </div>
 
                 {/* COLUMNS SECTION */}
@@ -3574,40 +3600,29 @@ export function ReportsPage() {
                     </span>
                   </div>
 
-                  {/* Add Column Search & Dropdown */}
-                  <div className="relative mb-3">
-                    <div className="relative">
-                      <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
-                      <input
-                        type="text"
-                        placeholder="Add column..."
-                        value={columnSearchQuery}
-                        onFocus={() => setIsAddColumnOpen(true)}
-                        onChange={(e) => {
-                          setColumnSearchQuery(e.target.value);
-                          setIsAddColumnOpen(true);
-                        }}
-                        className="w-full pl-8 pr-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0176d3]"
-                      />
-                    </div>
-                    {isAddColumnOpen && (
-                      <div className="absolute top-9 left-0 right-0 z-40 bg-white border border-slate-300 rounded shadow-lg py-1 max-h-56 overflow-y-auto text-xs animate-in fade-in">
-                        {unselectedFields.length > 0 ? (
-                          unselectedFields.map((f) => (
-                            <div
-                              key={f.id}
-                              onClick={() => handleAddColumn(f.id)}
-                              className="px-3 py-1.5 hover:bg-blue-50 cursor-pointer flex items-center justify-between text-slate-700"
-                            >
-                              <span className="font-medium">{f.label}</span>
-                              <span className="text-[10px] text-slate-400">{f.category}</span>
-                            </div>
-                          ))
-                        ) : (
-                          <div className="px-3 py-2 text-slate-400 text-center italic">No columns match</div>
-                        )}
-                      </div>
-                    )}
+                  {/* Add Column Searchable Combobox */}
+                  <div className="mb-3">
+                    <SearchableCombobox
+                      items={AVAILABLE_FIELDS.filter((f) => !builderDraft.columns.includes(f.id))}
+                      search={columnSearchQuery}
+                      onSearchChange={setColumnSearchQuery}
+                      onSelect={(f) => handleAddColumn(f.id)}
+                      getKey={(f) => f.id}
+                      getLabel={(f) => f.label}
+                      getSearchText={(f) => `${f.label} ${f.category}`}
+                      showSearchIcon
+                      clearOnSelect
+                      placeholder="Add column..."
+                      emptyText={columnSearchQuery ? `No columns match "${columnSearchQuery}"` : 'All columns added'}
+                      inputClassName="h-8"
+                      zIndexClass="z-40"
+                      renderItem={(f) => (
+                        <div className="px-3 py-1.5 flex items-center justify-between text-xs text-slate-700">
+                          <span className="font-medium">{f.label}</span>
+                          <span className="text-[10px] text-slate-400">{f.category}</span>
+                        </div>
+                      )}
+                    />
                   </div>
 
                   {/* Selected Column Pills List */}
@@ -3695,39 +3710,27 @@ export function ReportsPage() {
                   </button>
                 </div>
 
-                {/* Add filter... combobox search */}
-                <div className="relative">
-                  <div className="relative">
-                    <input
-                      type="text"
-                      placeholder="Add filter..."
-                      value={addFilterSearch}
-                      onFocus={() => setIsAddFilterOpen(true)}
-                      onChange={(e) => {
-                        setAddFilterSearch(e.target.value);
-                        setIsAddFilterOpen(true);
-                      }}
-                      className="w-full pl-3 pr-8 py-1.5 rounded border border-slate-300 bg-white text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0176d3] shadow-2xs transition"
-                    />
-                    <Search className="absolute right-2.5 top-2.5 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
-                  </div>
-                  {isAddFilterOpen && (
-                    <div className="absolute top-9 left-0 right-0 z-50 bg-white border border-slate-300 rounded shadow-lg py-1 max-h-56 overflow-y-auto text-xs animate-in fade-in">
-                      {FILTERABLE_FIELDS.filter(
-                        (f) => !addFilterSearch || f.label.toLowerCase().includes(addFilterSearch.toLowerCase())
-                      ).map((f) => (
-                        <div
-                          key={f.id}
-                          onClick={() => handleAddFilter(f.id)}
-                          className="px-3 py-1.5 hover:bg-blue-50 cursor-pointer flex items-center justify-between text-slate-700"
-                        >
-                          <span className="font-medium">{f.label}</span>
-                          <span className="text-[10px] text-slate-400">{f.category}</span>
-                        </div>
-                      ))}
+                {/* Add filter... searchable combobox */}
+                <SearchableCombobox
+                  items={FILTERABLE_FIELDS}
+                  search={addFilterSearch}
+                  onSearchChange={setAddFilterSearch}
+                  onSelect={(f) => handleAddFilter(f.id)}
+                  getKey={(f) => f.id}
+                  getLabel={(f) => f.label}
+                  getSearchText={(f) => `${f.label} ${f.category}`}
+                  showSearchIcon
+                  clearOnSelect
+                  placeholder="Add filter..."
+                  emptyText={addFilterSearch ? `No filters match "${addFilterSearch}"` : 'No filters available'}
+                  inputClassName="h-8"
+                  renderItem={(f) => (
+                    <div className="px-3 py-1.5 flex items-center justify-between text-xs text-slate-700">
+                      <span className="font-medium">{f.label}</span>
+                      <span className="text-[10px] text-slate-400">{f.category}</span>
                     </div>
                   )}
-                </div>
+                />
 
                 {/* Filter Cards Stack - Exact Salesforce SLDS Style */}
                 <div className="space-y-2">

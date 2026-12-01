@@ -4,8 +4,9 @@ import { useAuth } from '../../auth/AuthContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
 import { Button } from '../../components/Button.jsx';
 import { Modal } from '../../components/Modal.jsx';
+import { SearchableCombobox } from '../../components/SearchableCombobox.jsx';
 import { formatDate } from '../../lib/format.js';
-import { Check, Edit, ChevronDown, DollarSign, Calendar, Clock } from 'lucide-react';
+import { Check, Edit, ChevronDown, DollarSign, Calendar, Clock, User } from 'lucide-react';
 
 export function D4Tab({ complaint, onRefresh }) {
   const { user } = useAuth();
@@ -81,16 +82,23 @@ export function D4Tab({ complaint, onRefresh }) {
   };
 
   const handleOpenEdit = async (capa) => {
+    const initialId = capa.erp?._id || capa.erp || '';
+    const existingPerson = people.find((p) => String(p._id) === String(initialId));
     setEditingCapa(capa);
-    setErpId(capa.erp?._id || capa.erp || '');
-    setErpSearch('');
+    setErpId(initialId);
+    setErpSearch(capa.erp?.name || existingPerson?.name || '');
     setScheduleType(capa.scheduleType || 'Timeline');
     setScheduleTimeline(capa.scheduleTimeline ? capa.scheduleTimeline.slice(0, 10) : '');
     setScheduleFrequency(capa.scheduleFrequency || '');
     if (people.length === 0) {
       try {
         const usersRes = await d3Api.people();
-        setPeople(usersRes.data || usersRes || []);
+        const loaded = usersRes.data || usersRes || [];
+        setPeople(loaded);
+        if (initialId && !capa.erp?.name) {
+          const found = loaded.find((p) => String(p._id) === String(initialId));
+          if (found?.name) setErpSearch(found.name);
+        }
       } catch {
         // Ignore; dropdown remains usable if populated later
       }
@@ -350,35 +358,50 @@ export function D4Tab({ complaint, onRefresh }) {
               <label className="block font-semibold text-slate-700 mb-1">
                 Effectiveness Responsible Person (ERP)
               </label>
-              <input
-                type="text"
-                value={erpSearch}
-                onChange={(e) => setErpSearch(e.target.value)}
-                placeholder="Type name to filter people..."
-                className="w-full rounded border border-slate-300 px-3 py-1.5 mb-1.5 text-xs focus:border-blue-500 focus:outline-none"
+              <SearchableCombobox
+                items={people.filter((p) => !/demo/i.test(p.name || '') && !/demo/i.test(p.email || ''))}
+                search={erpSearch}
+                selectedKey={erpId}
+                onSearchChange={(val) => {
+                  setErpSearch(val);
+                  if (!val) setErpId('');
+                }}
+                onClear={() => setErpId('')}
+                onSelect={(p) => setErpId(p._id)}
+                getKey={(p) => p._id}
+                getLabel={(p) => p.name || ''}
+                getSearchText={(p) => `${p.name || ''} ${p.email || ''} ${p.designation || ''} ${typeof p.department === 'string' ? p.department : p.department?.name || ''}`}
+                badgeIcon={<User className="h-3.5 w-3.5" />}
+                placeholder="Type name, email, or department to search ERP..."
+                emptyText={erpSearch ? `No people found matching "${erpSearch}"` : 'No people available'}
+                renderItem={(p) => {
+                  const dept = typeof p.department === 'string' ? p.department : p.department?.name;
+                  const isCurrent = String(p._id) === String(editingCapa?.erp?._id || editingCapa?.erp || '');
+                  return (
+                    <div className="p-2.5 flex flex-col">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-semibold text-slate-900 text-xs">{p.name}</span>
+                          {isCurrent && (
+                            <span className="rounded bg-blue-100 px-1.5 py-0.2 text-[10px] font-semibold text-blue-700">
+                              Currently Assigned
+                            </span>
+                          )}
+                        </div>
+                        {dept && (
+                          <span className="text-[10px] font-medium text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
+                            {dept}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5">
+                        {p.email && <span className="font-mono text-slate-600">{p.email}</span>}
+                        {p.designation && <span>• {p.designation}</span>}
+                      </div>
+                    </div>
+                  );
+                }}
               />
-              <select
-                value={erpId}
-                onChange={(e) => setErpId(e.target.value)}
-                className="w-full rounded border border-slate-300 px-3 py-2 focus:border-blue-500 focus:outline-none"
-              >
-                <option value="">-- Select People --</option>
-                {people
-                  .filter((p) => {
-                    if (!erpSearch.trim()) return true;
-                    const q = erpSearch.trim().toLowerCase();
-                    return (
-                      (p.name || '').toLowerCase().includes(q) ||
-                      (p.email || '').toLowerCase().includes(q) ||
-                      (p.designation || '').toLowerCase().includes(q)
-                    );
-                  })
-                  .map((p) => (
-                    <option key={p._id} value={p._id}>
-                      {p.name} ({p.designation || p.department?.name || 'User'})
-                    </option>
-                  ))}
-              </select>
             </div>
 
             <div>
