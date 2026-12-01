@@ -373,7 +373,18 @@ export async function decide(id, decision, { remarks, idempotencyKey }, { user, 
     );
     await CapaRecord.updateMany(
       { complaint: updated._id, deletedAt: null },
-      { $set: { reviewStatus: 'REVIEWED', approvalStatus: approve ? 'APPROVED' : 'REJECTED' } },
+      {
+        $set: {
+          reviewStatus: 'REVIEWED',
+          approvalStatus: approve ? 'APPROVED' : 'REJECTED',
+          frpManagerApproval: {
+            status: approve ? 'APPROVED' : 'REJECTED',
+            comments: note || '',
+            approver: user._id,
+            date: now,
+          },
+        },
+      },
       { session },
     );
     await ComplaintAssignment.updateOne(
@@ -434,33 +445,15 @@ export async function decide(id, decision, { remarks, idempotencyKey }, { user, 
           });
           queued = true;
         }
+        await inApp.createNotification({
+          recipient: updated.coordinator,
+          complaint: updated._id,
+          title: 'Root Causes Approved by FRP Manager',
+          message: `FRP Manager (${user.name}) approved root causes for complaint ${updated.complaintNumber}. Please complete Complaint Handler review.`,
+          link: `/complaints/${updated._id}?tab=D3`,
+        });
       }
-
-      // 3. Assign each CAPA to the Responsible Person (SOP Page 14, Step 23)
-      for (const capa of allCapas.filter((c) => c.capaRequired)) {
-        if (capa.responsiblePerson) {
-          const rpUser = await User.findById(capa.responsiblePerson, { name: 1, email: 1 }).session(session).lean();
-          if (rpUser?.email) {
-            await notifications.enqueue({
-              type: 'CAPA_IMPLEMENTATION_ASSIGNMENT',
-              complaint: updated._id,
-              recipient: rpUser.email,
-              recipientUser: rpUser._id,
-              dedupeKey: `CAPA_ASSIGNMENT:${capa._id}:${analysis.submissionCount}`,
-              message: capaImplementationAssignment(updated, capa, { rpName: rpUser.name }),
-              session,
-            });
-            queued = true;
-          }
-          await inApp.createNotification({
-            recipient: capa.responsiblePerson,
-            complaint: updated._id,
-            title: 'CAPA Implementation Assignment',
-            message: `You have been assigned as Responsible Person to implement CAPA ${capa.capaNumber} for complaint ${updated.complaintNumber}.`,
-            link: `/complaints/${updated._id}?tab=D3`,
-          });
-        }
-      }
+      // Note: Responsible Person assignment email/notification is dispatched once Complaint Handler approves HANDLER_ROOT_CAUSE.
     }
 
     if (!approve) {

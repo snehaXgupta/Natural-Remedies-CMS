@@ -852,6 +852,7 @@ export function ComplaintDetailPage() {
   const refreshed = (next) => {
     setDetail(next);
     setHistoryKey((k) => k + 1);
+    setTimeout(() => setHistoryKey((k) => k + 1), 2500);
   };
   const sfRecordId = c.salesforceId || (c._id ? `a0QC4${String(c._id).slice(-13).padStart(13, '0')}` : 'a0QC4000001l0BhMAJ');
 
@@ -1270,7 +1271,10 @@ export function ComplaintDetailPage() {
                   complaint={c}
                   review={detail.review}
                   refreshKey={historyKey}
-                  onChanged={() => setHistoryKey((k) => k + 1)}
+                  onChanged={() => {
+                    setHistoryKey((k) => k + 1);
+                    setTimeout(() => setHistoryKey((k) => k + 1), 2500);
+                  }}
                   onApprove={() => setDeciding('approve')}
                   onReject={() => setDeciding('reject')}
                   onSubmitForApproval={() => setSubmitting(true)}
@@ -1280,7 +1284,14 @@ export function ComplaintDetailPage() {
             )}
             {tab === 'D4' && (
               <div className="bg-white rounded border border-slate-200 p-4 sm:p-5 shadow-2xs">
-                <D4Tab complaint={c} onRefresh={() => load.reload()} />
+                <D4Tab
+                  complaint={c}
+                  onRefresh={() => {
+                    load.reload();
+                    setHistoryKey((k) => k + 1);
+                    setTimeout(() => setHistoryKey((k) => k + 1), 2500);
+                  }}
+                />
               </div>
             )}
             {tab === 'sla' && (

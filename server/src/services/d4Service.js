@@ -5,10 +5,12 @@ import { AppError } from '../utils/AppError.js';
 import { findVisible, getDetail } from './complaintService.js';
 import * as inApp from './inAppNotificationService.js';
 import * as notifications from './notificationService.js';
+import * as audit from './auditService.js';
 import {
   capaImplementationAssignment,
   capaImplementationRejected,
   capaReviewRequired,
+  d3CapaRejected,
   erpAssignment,
   capaClosedNotice,
   movedToD4Stage,
@@ -194,7 +196,6 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
       approver: user._id,
       date: now,
     };
-    capa.frpImplementationApproval = { status: newStatus, comments, approver: user._id, date: now };
     capa.approvalHistory.push({
       step: 'FRP Manager Root Cause & CAPA Review',
       status: isApproved ? 'Approved' : isRejected ? 'Rejected' : 'Pending',
@@ -273,7 +274,7 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
       }
       notifications.nudge();
     } else if (isRejected) {
-      // Notify FRP to revise (Point 19)
+      // Notify FRP to revise (Point 25)
       if (complaint.frp) {
         const frpUser = await User.findById(complaint.frp, { _id: 1, email: 1, name: 1 }).lean();
         if (frpUser) {
@@ -284,8 +285,33 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
             message: `FRP Manager (${user.name}) rejected the root causes for complaint ${complaint.complaintNumber}: ${comments || 'Please revise and resubmit.'}`,
             link: `/complaints/${complaint._id}?tab=D3`,
           });
+          if (frpUser.email) {
+            await notifications.enqueue({
+              type: 'D3_REJECTED',
+              complaint: complaint._id,
+              recipient: frpUser.email,
+              recipientUser: frpUser._id,
+              dedupeKey: `RC_REJECTED_FRPMGR:${capa._id}:${Date.now()}`,
+              message: d3CapaRejected(complaint, capa, null, {
+                recipientName: frpUser.name,
+                rejectedBy: user.name,
+                stageLabel: 'FRP Manager',
+                remarks: comments,
+              }),
+            });
+            notifications.nudge();
+          }
         }
       }
+      if (complaint.stage === STAGES.D3 && [S.D3_PENDING_APPROVAL, S.D3_APPROVED, S.D3_IN_PROGRESS].includes(complaint.status)) {
+        complaint.status = S.D3_REWORK;
+        complaint.lastActivityAt = now;
+        await complaint.save();
+      }
+      await RootCauseAnalysis.updateOne(
+        { complaint: complaint._id },
+        { $set: { status: 'REJECTED', reviewedAt: now, reviewedBy: user._id, rejectionComments: comments || 'Rejected by FRP Manager' } }
+      );
     }
     await capa.save();
     return capa;
@@ -359,16 +385,44 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
         );
       }
     } else if (isRejected) {
-      // Point 22: Notify FRP to revise
+      // Point 30: Notify FRP via in-app notification and email to revise & resubmit
       if (complaint.frp) {
-        await inApp.createNotification({
-          recipient: complaint.frp,
-          complaint: complaint._id,
-          title: 'Root Cause Rejected by Complaint Handler',
-          message: `Complaint Handler (${user.name}) rejected CAPA ${capa.capaNumber}: ${comments || 'Please revise and resubmit.'}`,
-          link: `/complaints/${complaint._id}?tab=D3`,
-        });
+        const frpUser = await User.findById(complaint.frp, { _id: 1, email: 1, name: 1 }).lean();
+        if (frpUser) {
+          await inApp.createNotification({
+            recipient: frpUser._id,
+            complaint: complaint._id,
+            title: 'Root Cause Rejected by Complaint Handler',
+            message: `Complaint Handler (${user.name}) rejected CAPA ${capa.capaNumber}: ${comments || 'Please revise and resubmit.'}`,
+            link: `/complaints/${complaint._id}?tab=D3`,
+          });
+          if (frpUser.email) {
+            await notifications.enqueue({
+              type: 'D3_REJECTED',
+              complaint: complaint._id,
+              recipient: frpUser.email,
+              recipientUser: frpUser._id,
+              dedupeKey: `RC_REJECTED_HANDLER:${capa._id}:${Date.now()}`,
+              message: d3CapaRejected(complaint, capa, null, {
+                recipientName: frpUser.name,
+                rejectedBy: user.name,
+                stageLabel: 'Complaint Handler',
+                remarks: comments,
+              }),
+            });
+            notifications.nudge();
+          }
+        }
       }
+      if (complaint.stage === STAGES.D3 && [S.D3_PENDING_APPROVAL, S.D3_APPROVED, S.D3_IN_PROGRESS].includes(complaint.status)) {
+        complaint.status = S.D3_REWORK;
+        complaint.lastActivityAt = now;
+        await complaint.save();
+      }
+      await RootCauseAnalysis.updateOne(
+        { complaint: complaint._id },
+        { $set: { status: 'REJECTED', reviewedAt: now, reviewedBy: user._id, rejectionComments: comments || 'Rejected by Complaint Handler' } }
+      );
     }
     await capa.save();
     return capa;
@@ -539,7 +593,7 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
   return capa;
 }
 
-export async function assignErp(capaId, { erpId, scheduleType, scheduleTimeline, scheduleFrequency }, { user }) {
+export async function assignErp(capaId, { erpId, scheduleType, scheduleTimeline, scheduleFrequency }, { user, context }) {
   const capa = await CapaRecord.findById(capaId);
   if (!capa) throw AppError.notFound('CAPA record not found.');
   const complaint = await Complaint.findById(capa.complaint);
@@ -558,6 +612,17 @@ export async function assignErp(capaId, { erpId, scheduleType, scheduleTimeline,
   if (erpId) {
     const erpUser = await User.findById(erpId).lean();
     if (erpUser) {
+      await audit.record({
+        actor: user,
+        action: 'complaint.d4.erp.assign',
+        entityType: 'Complaint',
+        entityId: complaint._id,
+        complaint: complaint._id,
+        summary: `Assigned ${erpUser.name} as Effectiveness Responsible Person (ERP) for ${capa.capaNumber}`,
+        after: { erp: erpUser.name, scheduleType },
+        context,
+      }).catch(() => {});
+
       await inApp.createNotification({
         recipient: erpUser._id,
         complaint: complaint._id,
@@ -577,7 +642,7 @@ export async function assignErp(capaId, { erpId, scheduleType, scheduleTimeline,
           complaint: complaint._id,
           recipient: erpUser.email,
           recipientUser: erpUser._id,
-          dedupeKey: `ERP_ASSIGN:${capa._id}:${erpUser._id}`,
+          dedupeKey: `ERP_ASSIGN:${capa._id}:${erpUser._id}:${Date.now()}`,
           message: erpAssignment(complaint, capa, {
             erpName: erpUser.name,
             scheduleType,
@@ -809,13 +874,25 @@ export async function dispatchMovedToD4Notifications(complaint) {
 
 export async function startD4(complaintId, { user, permissions }) {
   const complaint = await findVisible(complaintId, user, permissions);
-  complaint.stage = STAGES.D4;
-  complaint.status = S.D4_IN_PROGRESS;
-  complaint.lastActivityAt = new Date();
-  await complaint.save();
+  if (complaint.stage !== STAGES.D4) {
+    const capas = await CapaRecord.find({
+      complaint: complaint._id,
+      deletedAt: null,
+      capaRequired: { $ne: false },
+    }).lean();
+    if (!capas.length || capas.some((c) => c.qaImplementationApproval?.status !== 'APPROVED')) {
+      throw AppError.conflict(
+        'Cannot proceed to D4 until all CAPA implementations are approved by FRP, Complaint Handler, and QA Head.'
+      );
+    }
+    complaint.stage = STAGES.D4;
+    complaint.status = S.D4_IN_PROGRESS;
+    complaint.lastActivityAt = new Date();
+    await complaint.save();
 
-  // Dispatch D4 emails and notifications
-  await dispatchMovedToD4Notifications(complaint);
+    // Dispatch D4 emails and notifications
+    await dispatchMovedToD4Notifications(complaint);
+  }
 
   return getDetail(complaintId, user, permissions);
 }

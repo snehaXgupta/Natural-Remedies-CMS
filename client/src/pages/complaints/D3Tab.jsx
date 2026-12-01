@@ -416,26 +416,28 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
   const { user } = useAuth();
 
   // FRP Manager role check
+  // FRP Manager role check (Narayan / QA Head / Reviewer / Admin)
   const isFrpManager = Boolean(
     user && (
       user.roles?.includes('reviewer') ||
       user.roles?.includes('admin') ||
-      /thippeswamy/i.test(user.name) ||
-      /thippeswamy/i.test(user.email) ||
+      /narayan/i.test(user.name) ||
+      /narayan\.v@naturalremedy\.com/i.test(user.email) ||
       (complaint?.reviewer && String(complaint.reviewer._id || complaint.reviewer) === String(user._id)) ||
       (d3?.frpManager && String(d3.frpManager._id) === String(user._id)) ||
+      user.designation?.toLowerCase().includes('qa head') ||
       user.designation?.toLowerCase().includes('frp manager') ||
       user.designation?.toLowerCase().includes('manager')
     )
   );
 
-  // Complaint Handler role check (Chandan / Quality Coordinator / Admin)
+  // Complaint Handler role check (Pooja / Quality Coordinator / Admin)
   const isHandler = Boolean(
     user && (
       user.roles?.includes('quality_coordinator') ||
       user.roles?.includes('admin') ||
-      /chandan/i.test(user.name) ||
-      /chandan/i.test(user.email)
+      /pooja/i.test(user.name) ||
+      /pooja\.v@naturalremedy\.com/i.test(user.email)
     )
   );
 
@@ -1339,11 +1341,10 @@ function CapaImplementationSection({ complaint, d3, onReload }) {
   const capas = (d3.rootCauses || []).flatMap((r) => r.capas || r.capaRecords || []);
   if (capas.length === 0) return null;
 
-  // Only display CAPAs approved by Complaint Handler (or all if stage review is approved)
-  const isStageApproved = (d3?.review?.status || '').toUpperCase() === 'APPROVED';
-  const approvedCapas = isStageApproved
-    ? capas
-    : capas.filter((c) => (c.handlerApproval?.status || '').toUpperCase() === 'APPROVED');
+  // Only display CAPAs approved by Complaint Handler (SOP Point 32)
+  const approvedCapas = capas.filter(
+    (c) => (c.handlerApproval?.status || '').toUpperCase() === 'APPROVED'
+  );
 
   if (approvedCapas.length === 0) return null;
 
@@ -1411,8 +1412,8 @@ function CapaImplementationSection({ complaint, d3, onReload }) {
               const isEditing = editingId === capa._id;
               const isRp = String(capa.responsiblePerson?._id || capa.responsiblePerson) === String(user._id);
               const isFrp = String(complaint.frp?._id || complaint.frp) === String(user._id);
-              const isHandler = user.roles?.includes('quality_coordinator') || user.roles?.includes('admin');
-              const isQa = user.roles?.includes('reviewer') || user.roles?.includes('admin');
+              const isHandler = user.roles?.includes('quality_coordinator') || user.roles?.includes('admin') || /pooja/i.test(user.name);
+              const isQa = user.roles?.includes('reviewer') || user.roles?.includes('admin') || /narayan/i.test(user.name);
 
               return (
                 <tr key={capa._id} className="hover:bg-slate-50/50">
@@ -1649,11 +1650,18 @@ export function D3Tab({ complaint, review, refreshKey, onChanged, onApprove, onR
 
   const isHandlerApproved = useMemo(() => {
     if (!allCapas.length) return false;
-    return (
-      allCapas.some((c) => (c.handlerApproval?.status || '').toUpperCase() === 'APPROVED') ||
-      (d3?.review?.status || '').toUpperCase() === 'APPROVED'
+    return allCapas.every(
+      (c) => (c.handlerApproval?.status || '').toUpperCase() === 'APPROVED'
     );
-  }, [allCapas, d3?.review]);
+  }, [allCapas]);
+
+  const isQaImplApproved = useMemo(() => {
+    const required = allCapas.filter((c) => c.capaRequired !== false);
+    if (!required.length) return isHandlerApproved;
+    return required.every(
+      (c) => (c.qaImplementationApproval?.status || '').toUpperCase() === 'APPROVED'
+    );
+  }, [allCapas, isHandlerApproved]);
 
   if (state.loading) return <Loading label="Loading analysis" />;
   if (state.error) return <ErrorState message={state.error} onRetry={load} />;
@@ -1760,7 +1768,8 @@ export function D3Tab({ complaint, review, refreshKey, onChanged, onApprove, onR
         latestRejection={latestRejection}
         onApprove={onApprove}
         onReject={onReject}
-        onStartD4={onStartD4}
+        canReview={user?.roles?.includes('reviewer') || user?.roles?.includes('admin') || /narayan/i.test(user?.name || '')}
+        onStartD4={isQaImplApproved ? onStartD4 : null}
       />
       {!canEdit && (
         <p className="flex items-center gap-1.5 text-xs text-slate-500"><Lock className="h-3.5 w-3.5" aria-hidden />
@@ -1802,21 +1811,9 @@ export function D3Tab({ complaint, review, refreshKey, onChanged, onApprove, onR
       {(activeStage === 'Fishbone' || activeStage === 'Why-Why') && (
         <>
           <RootCauses complaintId={complaint._id} complaint={complaint} d3={d3} setData={setData} canEdit={canEdit} onReload={load} onSubmitForApproval={onSubmitForApproval} />
-          {/* V. CAPA Implementation - only visible after Complaint Handler has approved */}
-          {isHandlerApproved ? (
+          {/* V. CAPA Implementation - only visible after Complaint Handler has approved all CAPAs */}
+          {isHandlerApproved && (
             <CapaImplementationSection complaint={complaint} d3={d3} onReload={load} />
-          ) : (
-            allCapas.length > 0 && (
-              <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50/70 p-4 text-center mt-3">
-                <div className="flex items-center justify-center gap-2 text-slate-600 font-semibold text-xs">
-                  <Clock className="h-4 w-4 text-amber-500" />
-                  <span>V. CAPA Implementation will unlock after Complaint Handler approval</span>
-                </div>
-                <p className="text-[11px] text-slate-500 mt-1 max-w-lg mx-auto">
-                  Root Causes & CAPA plan must be reviewed and approved by the Complaint Handler before Responsible Persons can execute and submit CAPA actions.
-                </p>
-              </div>
-            )
           )}
         </>
       )}

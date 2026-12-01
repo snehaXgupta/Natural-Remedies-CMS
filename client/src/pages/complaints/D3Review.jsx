@@ -38,7 +38,7 @@ export function SubmitD3Modal({ open, complaint, resubmit, onClose, onDone, onPr
           setMappedManager(mapped);
           setReviewerId(mapped._id);
         } else {
-          const fallback = (c.data || []).find((u) => /thippeswamy/i.test(u.name)) || (c.data?.length === 1 ? c.data[0] : null);
+          const fallback = (c.data || []).find((u) => /narayan/i.test(u.name)) || (c.data?.length === 1 ? c.data[0] : null);
           if (fallback) setReviewerId(fallback._id);
         }
       })
@@ -132,7 +132,7 @@ export function ReviewBanner({ complaint, review, latestRejection, onApprove, on
           <p className="font-bold text-amber-800 text-xs sm:text-sm">Waiting for approval{review.version > 1 ? ` (version ${review.version})` : ''}</p>
           <p className="text-xs text-slate-700 mt-0.5">Submitted by <strong>{review.submittedBy?.name}</strong> on {formatDateTime(review.submittedAt)} to <strong>{review.reviewer?.name || 'the reviewer'}</strong>. The analysis is locked until a decision is made.</p>
         </div>
-        {(canReview || onApprove) && (
+        {canReview && (
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"

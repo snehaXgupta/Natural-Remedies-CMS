@@ -525,10 +525,10 @@ function SlaTab({ initialSla }) {
   const notify = useToast();
   const [saving, setSaving] = useState(false);
   const [sla, setSla] = useState(initialSla || {
-    d1TargetHours: 24,
-    d2TargetHours: 72,
-    d3TargetHours: 360,
-    d4TargetHours: 1440,
+    d1TargetHours: 9,
+    d2TargetHours: 9,
+    d3TargetHours: 36,
+    d4TargetHours: 18,
     maxExtensionHours: 72,
     warningThresholdPercent: 80,
     businessHoursOnly: true,
@@ -557,7 +557,7 @@ function SlaTab({ initialSla }) {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-3 text-xs">
         <div>
           <label className="block text-slate-700 font-medium mb-1">
-            D1 Acknowledgement Target (Hours)
+            D1 Acknowledgement Target (Hours — 9h = 1 working day)
           </label>
           <input
             type="number"
@@ -570,7 +570,7 @@ function SlaTab({ initialSla }) {
 
         <div>
           <label className="block text-slate-700 font-medium mb-1">
-            D2 Investigation Target (Hours)
+            D2 Investigation Target (Hours — 9h = 1 working day)
           </label>
           <input
             type="number"
@@ -583,7 +583,7 @@ function SlaTab({ initialSla }) {
 
         <div>
           <label className="block text-slate-700 font-medium mb-1">
-            D3 RCA & CAPA Submission Target (Hours)
+            D3 RCA & CAPA Submission Target (Hours — 36h = 4 working days)
           </label>
           <input
             type="number"

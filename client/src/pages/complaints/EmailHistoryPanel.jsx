@@ -6,6 +6,7 @@ import {
   AlertCircle,
   Clock,
   ExternalLink,
+  RefreshCw,
 } from 'lucide-react';
 import { complaintApi } from '../../api/endpoints.js';
 import { useAsync } from '../../lib/useAsync.js';
@@ -31,9 +32,19 @@ export function EmailHistoryPanel({ complaintId, refreshKey }) {
           <Mail className="h-4 w-4 text-brand" />
           <h2 className="font-semibold text-slate-900">Email History</h2>
         </div>
-        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
-          {emails.length}
-        </span>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => emailsQuery.reload()}
+            className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors cursor-pointer"
+            title="Refresh email history"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${emailsQuery.loading ? 'animate-spin' : ''}`} />
+          </button>
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
+            {emails.length}
+          </span>
+        </div>
       </div>
 
       {emailsQuery.loading && !emailsQuery.data ? (
@@ -75,9 +86,20 @@ export function EmailHistoryPanel({ complaintId, refreshKey }) {
                   <p className="truncate text-xs text-ink-muted mt-0.5">
                     To: {m.recipient}
                   </p>
-                  <div className="flex items-center justify-between text-[11px] text-ink-faint mt-1">
-                    <span>From: Customer Experience</span>
-                    <time>{formatDateTime(m.sentAt || m.createdAt)}</time>
+                  <div className="flex items-center justify-between text-[11px] text-ink-faint mt-1 gap-2">
+                    <span
+                      className={`inline-flex items-center rounded px-1.5 py-0.2 font-semibold ${
+                        isSuccess
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : isFailed
+                          ? 'bg-red-50 text-red-700'
+                          : 'bg-amber-50 text-amber-700'
+                      }`}
+                      title={m.lastError || ''}
+                    >
+                      {isSuccess ? 'Sent' : isFailed ? 'Failed' : 'Queued'}
+                    </span>
+                    <time className="shrink-0">{formatDateTime(m.sentAt || m.createdAt)}</time>
                   </div>
                 </div>
               </div>

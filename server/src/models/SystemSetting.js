@@ -2,10 +2,10 @@ import mongoose from 'mongoose';
 
 export const DEFAULT_SETTINGS = {
   sla: {
-    d1TargetHours: 24,
-    d2TargetHours: 72,
-    d3TargetHours: 360, // 15 days
-    d4TargetHours: 1440, // 60 days
+    d1TargetHours: 9,    // 1 working day (9 working hrs)
+    d2TargetHours: 9,    // 1 working day (9 working hrs)
+    d3TargetHours: 36,   // 4 working days (36 working hrs)
+    d4TargetHours: 18,   // 2 working days (18 working hrs)
     maxExtensionHours: 72,
     warningThresholdPercent: 80,
     businessHoursOnly: true,
