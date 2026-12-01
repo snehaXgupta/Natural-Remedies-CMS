@@ -47,7 +47,7 @@ export function createApp() {
   app.get('/', (_req, res) =>
     res.json({
       status: 'ok',
-      message: 'Natural Remedies CMS Backend API is running.',
+      message: 'VetAura CMS Backend API is running.',
       app: 'https://complaints.vetaura.com',
       env: env.NODE_ENV,
       mailDriver: env.MAIL_DRIVER,

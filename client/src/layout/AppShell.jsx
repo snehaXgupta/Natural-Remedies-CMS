@@ -620,7 +620,7 @@ export function AppShell() {
               <div className="flex items-center gap-2">
                 <BookOpen className="h-4 w-4 text-[#0176d3]" />
                 <h3 className="font-bold text-slate-800 text-sm">
-                  Natural Remedies EQMS – Process & Help Guide
+                  VetAura EQMS – Process & Help Guide
                 </h3>
               </div>
               <button

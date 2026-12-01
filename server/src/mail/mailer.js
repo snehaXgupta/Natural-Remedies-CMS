@@ -143,7 +143,7 @@ function brevoDriver(apiKey) {
     async send(msg) {
       const fromMatch = String(env.MAIL_FROM || '').match(/^\s*"?([^"<]+?)"?\s*<([^>]+)>\s*$/);
       const senderEmail = (fromMatch?.[2] || (env.MAIL_FROM?.includes('@') ? env.MAIL_FROM : '') || env.SMTP_USER || '').trim();
-      const senderName = (fromMatch?.[1] || 'Natural Remedies QA').trim();
+      const senderName = (fromMatch?.[1] || 'VetAura Quality Assurance').trim();
       const res = await fetch('https://api.brevo.com/v3/smtp/email', {
         method: 'POST',
         headers: {

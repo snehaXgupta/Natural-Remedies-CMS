@@ -41,7 +41,7 @@ export const DEFAULT_SETTINGS = {
     d1Subject: 'Complaint Acknowledgement for D1 Stage- {{complaintNumber}}',
     d1Greeting: 'Dear {{recipientName}},',
     d1Message: 'Thank you for bringing this matter to our attention. We have received your complaint {{complaintNumber}} and our team is reviewing it. We will update you on the progress shortly.',
-    d1Signoff: 'Customer Relationship Management Team\nNatural Remedies Quality Assurance',
+    d1Signoff: 'Customer Relationship Management Team\nVetAura Quality Assurance',
     footnote: 'Note: This is an auto-generated email. Please do not reply to this email.',
   },
 };

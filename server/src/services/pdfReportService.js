@@ -368,7 +368,7 @@ export async function generateComplaintPdfBuffer(complaint) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(6.5);
     doc.setTextColor(110, 110, 110);
-    doc.text('CONFIDENTIAL - NATURAL REMEDIES PVT. LTD. - FOR INTERNAL USE ONLY', margin, 290);
+    doc.text('CONFIDENTIAL - VETAURA QUALITY ASSURANCE - FOR INTERNAL USE ONLY', margin, 290);
     doc.text('Page 1 of 2', margin + pageWidth, 290, { align: 'right' });
 
     /* ================================= PAGE 2 ================================= */
@@ -630,7 +630,7 @@ export async function generateComplaintPdfBuffer(complaint) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(6.5);
     doc.setTextColor(110, 110, 110);
-    doc.text('CONFIDENTIAL - NATURAL REMEDIES PVT. LTD. - FOR INTERNAL USE ONLY', margin, 290);
+    doc.text('CONFIDENTIAL - VETAURA QUALITY ASSURANCE - FOR INTERNAL USE ONLY', margin, 290);
     doc.text('Page 2 of 2', margin + pageWidth, 290, { align: 'right' });
 
     const arrayBuffer = doc.output('arraybuffer');

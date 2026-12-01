@@ -101,7 +101,7 @@ export async function testEmail(req, res) {
     const info = await mailer().send({
       to: targetEmail,
       subject: 'SMTP Diagnostics Test Email',
-      text: `This is an SMTP diagnostic email from Natural Remedies CMS.\nDriver: ${env.MAIL_DRIVER}\nMailer Name: ${mailer().name}\nHost: ${env.SMTP_HOST || 'none'}\nUser: ${env.SMTP_USER || 'none'}\nTimestamp: ${new Date().toISOString()}`,
+      text: `This is an SMTP diagnostic email from VetAura CMS.\nDriver: ${env.MAIL_DRIVER}\nMailer Name: ${mailer().name}\nHost: ${env.SMTP_HOST || 'none'}\nUser: ${env.SMTP_USER || 'none'}\nTimestamp: ${new Date().toISOString()}`,
     });
     return ok(res, { success: true, driver: env.MAIL_DRIVER, mailer: mailer().name, info });
   } catch (err) {
