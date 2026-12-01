@@ -8,11 +8,22 @@ import { createUserBody, updateUserBody, listUsersQuery, directoryQuery } from '
 
 const r = Router();
 
-// Directory of active users for assignment pickers: anyone who can assign
-// people or manage users may read names and emails.
+// Directory of active users for assignment pickers: anyone who can view or
+// work on complaints, assign people, or manage users may read names and emails.
 r.get(
   '/directory',
-  requireAnyPermission(P.USERS_MANAGE, P.COMPLAINT_ASSIGN, P.COMPLAINT_D3_EDIT, P.COMPLAINT_D1_ACKNOWLEDGE, P.COMPLAINT_CREATE_MANUAL),
+  requireAnyPermission(
+    P.USERS_MANAGE,
+    P.COMPLAINT_ASSIGN,
+    P.COMPLAINT_D3_EDIT,
+    P.COMPLAINT_D3_REVIEW,
+    P.COMPLAINT_D4_EDIT,
+    P.COMPLAINT_D4_APPROVE,
+    P.COMPLAINT_D1_ACKNOWLEDGE,
+    P.COMPLAINT_CREATE_MANUAL,
+    P.COMPLAINT_VIEW_ALL,
+    P.COMPLAINT_VIEW_ASSIGNED,
+  ),
   validate({ query: directoryQuery }),
   c.directory,
 );

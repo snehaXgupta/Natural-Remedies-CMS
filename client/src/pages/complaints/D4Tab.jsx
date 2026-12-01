@@ -26,6 +26,7 @@ export function D4Tab({ complaint, onRefresh }) {
   // Edit / ERP Assignment Modal
   const [editingCapa, setEditingCapa] = useState(null);
   const [erpId, setErpId] = useState('');
+  const [erpSearch, setErpSearch] = useState('');
   const [scheduleType, setScheduleType] = useState('Timeline');
   const [scheduleTimeline, setScheduleTimeline] = useState('');
   const [scheduleFrequency, setScheduleFrequency] = useState('');
@@ -79,12 +80,21 @@ export function D4Tab({ complaint, onRefresh }) {
     }
   };
 
-  const handleOpenEdit = (capa) => {
+  const handleOpenEdit = async (capa) => {
     setEditingCapa(capa);
     setErpId(capa.erp?._id || capa.erp || '');
+    setErpSearch('');
     setScheduleType(capa.scheduleType || 'Timeline');
     setScheduleTimeline(capa.scheduleTimeline ? capa.scheduleTimeline.slice(0, 10) : '');
     setScheduleFrequency(capa.scheduleFrequency || '');
+    if (people.length === 0) {
+      try {
+        const usersRes = await d3Api.people();
+        setPeople(usersRes.data || usersRes || []);
+      } catch {
+        // Ignore; dropdown remains usable if populated later
+      }
+    }
   };
 
   const handleSaveErp = async () => {
@@ -164,7 +174,9 @@ export function D4Tab({ complaint, onRefresh }) {
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
                 {capas.map((capa) => {
-                  const erpUser = people.find((p) => String(p._id) === String(capa.erp?._id || capa.erp));
+                  const erpUser =
+                    people.find((p) => String(p._id) === String(capa.erp?._id || capa.erp)) ||
+                    (capa.erp?.name ? capa.erp : null);
                   const isErpOrAdmin = erpUser?._id === user._id || user.roles?.includes('admin');
                   return (
                     <tr key={capa._id} className="hover:bg-slate-50/75">
@@ -338,17 +350,34 @@ export function D4Tab({ complaint, onRefresh }) {
               <label className="block font-semibold text-slate-700 mb-1">
                 Effectiveness Responsible Person (ERP)
               </label>
+              <input
+                type="text"
+                value={erpSearch}
+                onChange={(e) => setErpSearch(e.target.value)}
+                placeholder="Type name to filter people..."
+                className="w-full rounded border border-slate-300 px-3 py-1.5 mb-1.5 text-xs focus:border-blue-500 focus:outline-none"
+              />
               <select
                 value={erpId}
                 onChange={(e) => setErpId(e.target.value)}
                 className="w-full rounded border border-slate-300 px-3 py-2 focus:border-blue-500 focus:outline-none"
               >
-                <option value="">-- Search / Select People --</option>
-                {people.map((p) => (
-                  <option key={p._id} value={p._id}>
-                    {p.name} ({p.department?.name || 'User'})
-                  </option>
-                ))}
+                <option value="">-- Select People --</option>
+                {people
+                  .filter((p) => {
+                    if (!erpSearch.trim()) return true;
+                    const q = erpSearch.trim().toLowerCase();
+                    return (
+                      (p.name || '').toLowerCase().includes(q) ||
+                      (p.email || '').toLowerCase().includes(q) ||
+                      (p.designation || '').toLowerCase().includes(q)
+                    );
+                  })
+                  .map((p) => (
+                    <option key={p._id} value={p._id}>
+                      {p.name} ({p.designation || p.department?.name || 'User'})
+                    </option>
+                  ))}
               </select>
             </div>
 

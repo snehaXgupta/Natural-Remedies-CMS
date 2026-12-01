@@ -98,6 +98,16 @@ function resendDriver(apiKey) {
             subject: msg.subject,
             html: msg.html,
             text: msg.text,
+            ...(msg.attachments?.length
+              ? {
+                  attachments: msg.attachments
+                    .filter((a) => a.content)
+                    .map((a) => ({
+                      filename: a.filename,
+                      content: Buffer.isBuffer(a.content) ? a.content.toString('base64') : String(a.content),
+                    })),
+                }
+              : {}),
           }),
         });
       };
@@ -144,6 +154,16 @@ function brevoDriver(apiKey) {
           subject: msg.subject,
           htmlContent: msg.html,
           textContent: msg.text,
+          ...(msg.attachments?.length
+            ? {
+                attachment: msg.attachments
+                  .filter((a) => a.content)
+                  .map((a) => ({
+                    name: a.filename,
+                    content: Buffer.isBuffer(a.content) ? a.content.toString('base64') : String(a.content),
+                  })),
+              }
+            : {}),
         }),
       });
       const data = await res.json();
@@ -157,12 +177,16 @@ let driver;
 
 export function mailer() {
   if (!driver) {
-    if (env.RESEND_API_KEY || env.MAIL_DRIVER === 'resend') {
-      driver = resendDriver(env.RESEND_API_KEY);
-    } else if (env.BREVO_API_KEY || env.MAIL_DRIVER === 'brevo') {
+    if (env.MAIL_DRIVER === 'brevo') {
       driver = brevoDriver(env.BREVO_API_KEY);
     } else if (env.MAIL_DRIVER === 'smtp') {
       driver = smtpDriver();
+    } else if (env.MAIL_DRIVER === 'resend') {
+      driver = resendDriver(env.RESEND_API_KEY);
+    } else if (env.RESEND_API_KEY) {
+      driver = resendDriver(env.RESEND_API_KEY);
+    } else if (env.BREVO_API_KEY) {
+      driver = brevoDriver(env.BREVO_API_KEY);
     } else {
       driver = fileDriver(env.MAIL_OUTBOX_DIR);
     }

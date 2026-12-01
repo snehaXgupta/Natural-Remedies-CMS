@@ -211,9 +211,14 @@ export async function processDue({ limit = 50 } = {}) {
 
 let timer = null;
 let running = false;
+let pendingNudge = false;
 
 async function tick() {
-  if (running || mongoose.connection.readyState !== 1) return;
+  if (mongoose.connection.readyState !== 1) return;
+  if (running) {
+    pendingNudge = true;
+    return;
+  }
   running = true;
   try {
     const r = await processDue();
@@ -222,6 +227,10 @@ async function tick() {
     logger.error({ err }, 'Notification worker error');
   } finally {
     running = false;
+    if (pendingNudge) {
+      pendingNudge = false;
+      setImmediate(tick);
+    }
   }
 }
 
@@ -239,6 +248,7 @@ export function stopWorker() {
 
 /** Send soon after a business action instead of waiting for the next poll. */
 export function nudge() {
+  pendingNudge = true;
   setImmediate(tick);
 }
 
