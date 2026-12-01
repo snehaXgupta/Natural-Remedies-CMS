@@ -1410,10 +1410,10 @@ function CapaImplementationSection({ complaint, d3, onReload }) {
           <tbody className="divide-y divide-slate-100 bg-white">
             {approvedCapas.map((capa) => {
               const isEditing = editingId === capa._id;
-              const isRp = String(capa.responsiblePerson?._id || capa.responsiblePerson) === String(user._id);
-              const isFrp = String(complaint.frp?._id || complaint.frp) === String(user._id);
-              const isHandler = user.roles?.includes('quality_coordinator') || user.roles?.includes('admin') || /pooja/i.test(user.name);
-              const isQa = user.roles?.includes('reviewer') || user.roles?.includes('admin') || /narayan/i.test(user.name);
+              const isRp = Boolean(user && String(capa.responsiblePerson?._id || capa.responsiblePerson) === String(user._id));
+              const isFrp = Boolean(user && String(complaint.frp?._id || complaint.frp) === String(user._id));
+              const isHandler = Boolean(user && (user.roles?.includes('quality_coordinator') || user.roles?.includes('admin') || /pooja/i.test(user.name || '')));
+              const isQa = Boolean(user && (user.roles?.includes('reviewer') || user.roles?.includes('admin') || /narayan/i.test(user.name || '')));
 
               return (
                 <tr key={capa._id} className="hover:bg-slate-50/50">
@@ -1583,6 +1583,7 @@ function CapaImplementationSection({ complaint, d3, onReload }) {
 /* ---------------- Tab ---------------- */
 
 export function D3Tab({ complaint, review, refreshKey, onChanged, onApprove, onReject, onSubmitForApproval, onStartD4 }) {
+  const { user } = useAuth();
   const [latestRejection, setLatestRejection] = useState(null);
   const [activeStage, setActiveStage] = useState('--None--');
   const [state, setState] = useState({ loading: true, error: null, data: null });
