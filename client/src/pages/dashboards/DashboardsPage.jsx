@@ -640,6 +640,18 @@ function SalesforceFunnelCard({
   lastRefreshed,
   onRefresh,
 }) {
+  const segments = [
+    ...(manufacturingData.unassigned.count > 0
+      ? [{ key: 'unassigned', label: 'Unassigned', bg: 'bg-[#2996f5] hover:bg-blue-500', swatch: 'bg-[#2996f5]', ...manufacturingData.unassigned }]
+      : []),
+    ...(manufacturingData.inhouse.count > 0
+      ? [{ key: 'inhouse', label: 'Inhouse', bg: 'bg-[#0176d3] hover:bg-blue-600', swatch: 'bg-[#0176d3]', ...manufacturingData.inhouse }]
+      : []),
+    ...(manufacturingData.cmo.count > 0
+      ? [{ key: 'cmo', label: 'CMO', bg: 'bg-[#9353d3] hover:bg-purple-600', swatch: 'bg-[#9353d3]', ...manufacturingData.cmo }]
+      : []),
+  ].sort((a, b) => b.count - a.count);
+
   return (
     <div className="bg-white border border-slate-300 rounded-md shadow-2xs p-4 flex flex-col justify-between min-h-[300px]">
       <div>
@@ -659,47 +671,49 @@ function SalesforceFunnelCard({
             Record Count: {manufacturingData.total}
           </span>
 
-          {/* Trapezoid Funnel Segments */}
-          <div className="w-52 space-y-1">
-            {/* Unassigned (-) */}
-            <div
-              className="w-full bg-[#2996f5] hover:bg-blue-500 text-white text-[10px] font-bold py-2 px-3 text-center rounded-t-xs shadow-2xs transition select-none"
-              style={{ clipPath: 'polygon(0% 0%, 100% 0%, 90% 100%, 10% 100%)' }}
-              title={`- : ${manufacturingData.unassigned.count} (${manufacturingData.unassigned.pct}%)`}
-            >
-              - : {manufacturingData.unassigned.count} ({manufacturingData.unassigned.pct}%)
+          {segments.length === 0 ? (
+            <div className="text-xs text-slate-400 py-8 select-none">
+              No manufacturing records found
             </div>
-            {/* Inhouse */}
-            <div
-              className="w-[88%] mx-auto bg-[#0176d3] hover:bg-blue-600 text-white text-[10px] font-bold py-2.5 px-3 text-center shadow-2xs transition select-none"
-              style={{ clipPath: 'polygon(5% 0%, 95% 0%, 88% 100%, 12% 100%)' }}
-              title={`Inhouse : ${manufacturingData.inhouse.count} (${manufacturingData.inhouse.pct}%)`}
-            >
-              Inhouse : {manufacturingData.inhouse.count} ({manufacturingData.inhouse.pct}%)
-            </div>
-            {/* CMO */}
-            <div
-              className="w-[74%] mx-auto bg-[#9353d3] hover:bg-purple-600 text-white text-[10px] font-bold py-2 px-3 text-center rounded-b-xs shadow-2xs transition select-none"
-              style={{ clipPath: 'polygon(8% 0%, 92% 0%, 82% 100%, 18% 100%)' }}
-              title={`CMO : ${manufacturingData.cmo.count} (${manufacturingData.cmo.pct}%)`}
-            >
-              CMO : {manufacturingData.cmo.count} ({manufacturingData.cmo.pct}%)
-            </div>
-          </div>
+          ) : (
+            <>
+              {/* Trapezoid Funnel Segments */}
+              <div className="w-56 space-y-1">
+                {segments.map((seg, idx) => {
+                  const widthPct = Math.max(100 - idx * 14, 58);
+                  const isFirst = idx === 0;
+                  const isLast = idx === segments.length - 1;
+                  return (
+                    <div
+                      key={seg.key}
+                      className={`mx-auto ${seg.bg} text-white text-[10px] font-bold py-2.5 px-3 text-center shadow-2xs transition select-none ${
+                        isFirst ? 'rounded-t-xs' : ''
+                      } ${isLast ? 'rounded-b-xs' : ''}`}
+                      style={{
+                        width: `${widthPct}%`,
+                        clipPath: isFirst
+                          ? 'polygon(0% 0%, 100% 0%, 91% 100%, 9% 100%)'
+                          : 'polygon(4% 0%, 96% 0%, 88% 100%, 12% 100%)',
+                      }}
+                      title={`${seg.label} : ${seg.count} (${seg.pct}%)`}
+                    >
+                      {seg.label} : {seg.count} ({seg.pct}%)
+                    </div>
+                  );
+                })}
+              </div>
 
-          {/* Legend */}
-          <div className="flex items-center justify-center gap-3 mt-4 text-[10px] text-slate-600 select-none">
-            <span className="font-semibold text-slate-700">Manufacturing Location</span>
-            <span className="flex items-center gap-1">
-              <span className="w-2.5 h-2.5 rounded-2xs bg-[#2996f5]" /> -
-            </span>
-            <span className="flex items-center gap-1">
-              <span className="w-2.5 h-2.5 rounded-2xs bg-[#0176d3]" /> Inhouse
-            </span>
-            <span className="flex items-center gap-1">
-              <span className="w-2.5 h-2.5 rounded-2xs bg-[#9353d3]" /> CMO
-            </span>
-          </div>
+              {/* Legend */}
+              <div className="flex items-center justify-center flex-wrap gap-3 mt-4 text-[10px] text-slate-600 select-none">
+                <span className="font-semibold text-slate-700">Manufacturing Location</span>
+                {segments.map((seg) => (
+                  <span key={seg.key} className="flex items-center gap-1">
+                    <span className={`w-2.5 h-2.5 rounded-2xs ${seg.swatch}`} /> {seg.label}
+                  </span>
+                ))}
+              </div>
+            </>
+          )}
         </div>
       </div>
 
@@ -1104,8 +1118,9 @@ export function DashboardsPage() {
     let inhouse = 0;
     let cmo = 0;
     filteredComplaints.forEach((c) => {
-      if (c.locType === 'Inhouse') inhouse++;
-      else if (c.locType === 'CMO') cmo++;
+      const mfg = (c.locType || '').toLowerCase().trim();
+      if (mfg === 'inhouse' || mfg.includes('inhouse')) inhouse++;
+      else if (mfg === 'cmo' || mfg.includes('cmo')) cmo++;
       else unassigned++;
     });
     const total = filteredComplaints.length;
