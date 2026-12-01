@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell, Zap } from 'lucide-react';
+import { Bell, X, Zap } from 'lucide-react';
 import { inAppApi } from '../api/endpoints.js';
 
 function formatRelativeTime(dateString) {
@@ -94,15 +94,26 @@ export function NotificationBell() {
           {/* Header */}
           <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 bg-white rounded-t-md">
             <h3 className="text-sm font-semibold text-slate-700">Notifications</h3>
-            {data.notifications.length > 0 && (
+            <div className="flex items-center gap-2">
+              {data.notifications.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleMarkAllRead}
+                  className="text-xs font-normal text-[#0176d3] hover:underline cursor-pointer"
+                >
+                  Mark all as read
+                </button>
+              )}
               <button
                 type="button"
-                onClick={handleMarkAllRead}
-                className="text-xs font-normal text-[#0176d3] hover:underline flex items-center gap-1"
+                onClick={() => setOpen(false)}
+                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors cursor-pointer"
+                title="Close notifications"
+                aria-label="Close notifications"
               >
-                Mark all as read <span className="text-slate-400 font-bold ml-0.5">✕</span>
+                <X className="h-3.5 w-3.5" />
               </button>
-            )}
+            </div>
           </div>
 
           {/* Notifications List */}
