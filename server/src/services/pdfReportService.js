@@ -40,8 +40,8 @@ function drawSopHeader(doc, margin, y, pageWidth, effDate) {
 
   try {
     if (NATURAL_REMEDIES_LOGO) {
-      const logoW = 20;
-      const logoH = 15;
+      const logoW = 46;
+      const logoH = 8.51;
       const logoX = margin + (78 - logoW) / 2;
       const logoY = y + (18 - logoH) / 2;
       doc.addImage(NATURAL_REMEDIES_LOGO, 'PNG', logoX, logoY, logoW, logoH, undefined, 'FAST');
@@ -49,8 +49,8 @@ function drawSopHeader(doc, margin, y, pageWidth, effDate) {
   } catch {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(12);
-    doc.setTextColor(34, 139, 34);
-    doc.text('natural REMEDIES', margin + 39, y + 11, { align: 'center' });
+    doc.setTextColor(29, 91, 184);
+    doc.text('VetAura', margin + 39, y + 11, { align: 'center' });
   }
 
   doc.setFont('helvetica', 'bold');

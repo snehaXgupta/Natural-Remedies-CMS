@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Search,
   ChevronDown,
@@ -3032,15 +3032,39 @@ export function ReportsPage() {
   const renderCellContent = (row, colId) => {
     const val = row[colId];
     if (colId === 'complaintNo') {
+      const hasValidId = row.id && !String(row.id).startsWith('c-');
+      if (hasValidId && val) {
+        return (
+          <Link
+            to={`/complaints/${row.id}`}
+            onClick={(e) => e.stopPropagation()}
+            className="text-[#0176d3] font-mono hover:underline cursor-pointer font-medium"
+          >
+            {val}
+          </Link>
+        );
+      }
       return (
-        <span className="text-[#0176d3] font-mono hover:underline cursor-pointer font-medium">
+        <span className="text-[#0176d3] font-mono font-medium">
           {val || '—'}
         </span>
       );
     }
     if (colId === 'complaintId') {
+      const hasValidId = row.id && !String(row.id).startsWith('c-');
+      if (hasValidId && val) {
+        return (
+          <Link
+            to={`/complaints/${row.id}`}
+            onClick={(e) => e.stopPropagation()}
+            className="text-[#0176d3] font-mono hover:underline cursor-pointer font-normal text-xs"
+          >
+            {val}
+          </Link>
+        );
+      }
       return (
-        <span className="text-[#0176d3] font-mono hover:underline cursor-pointer font-normal text-xs">
+        <span className="text-[#0176d3] font-mono font-normal text-xs">
           {val || '—'}
         </span>
       );

@@ -44,14 +44,14 @@ function drawSopHeader(doc, margin, y, pageWidth, effDate) {
   doc.line(margin, y + 24, margin + pageWidth, y + 24);
   doc.line(margin, y + 30, margin + pageWidth, y + 30);
 
-  // Logo in left box (upper 18mm)
+  // Logo in left box (upper 18mm) - 903x167 aspect ratio (~5.407:1)
   try {
     if (NATURAL_REMEDIES_LOGO) {
-      const logoW = 44;
-      const logoH = 11.2;
+      const logoW = 48;
+      const logoH = 8.88;
       const logoX = margin + (102 - logoW) / 2;
       const logoY = y + (18 - logoH) / 2;
-      doc.addImage(NATURAL_REMEDIES_LOGO, 'JPEG', logoX, logoY, logoW, logoH, undefined, 'FAST');
+      doc.addImage(NATURAL_REMEDIES_LOGO, 'PNG', logoX, logoY, logoW, logoH, undefined, 'FAST');
     }
   } catch {
     doc.setFont('helvetica', 'bold');
