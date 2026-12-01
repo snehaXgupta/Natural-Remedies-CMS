@@ -69,7 +69,7 @@ export async function syncPendingForManager(userId) {
   try {
     const user = await User.findById(userId).lean();
     if (!user) return;
-    const isReviewer = user.roles?.includes('reviewer') || user.roles?.includes('admin') || /Thippeswamy/i.test(user.name);
+    const isReviewer = user.roles?.includes('reviewer') || user.roles?.includes('admin') || /Narayan/i.test(user.name);
     if (!isReviewer) return;
 
     // 1. Any complaint currently in D3_PENDING_APPROVAL

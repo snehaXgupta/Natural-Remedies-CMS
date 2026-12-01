@@ -266,8 +266,8 @@ export async function generateComplaintPdfBuffer(complaint) {
     doc.setLineWidth(0.25);
 
     const effDate = formatSopDate(c.complaintDate || c.createdAt || new Date());
-    const handlerName = c.coordinator?.name || 'Chandan';
-    const reviewerName = c.frp?.name || 'Shaikh Abdul K';
+    const handlerName = c.coordinator?.name || 'Pooja';
+    const reviewerName = c.frp?.name || 'Shiva';
 
     /* ================================= PAGE 1 ================================= */
     let y = 10;

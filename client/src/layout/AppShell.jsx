@@ -673,20 +673,24 @@ export function AppShell() {
                 </h4>
                 <div className="rounded border border-slate-200 divide-y divide-slate-100 text-xs">
                   <div className="p-2.5 flex justify-between">
-                    <span className="font-medium text-slate-800">Complaint Handler / Admin</span>
-                    <span className="text-blue-600 font-semibold">Admin (admin@naturalremedies.com)</span>
+                    <span className="font-medium text-slate-800">Admin</span>
+                    <span className="text-blue-600 font-semibold">Sneha (sneha@simpel.ai)</span>
                   </div>
                   <div className="p-2.5 flex justify-between">
-                    <span className="font-medium text-slate-800">Quality Coordinator (Rumicare)</span>
-                    <span className="text-slate-600">Jensy Josephine / Sneha</span>
+                    <span className="font-medium text-slate-800">QA Head (Manager)</span>
+                    <span className="text-slate-600">Narayan (narayan.v@naturalremedy.com)</span>
                   </div>
                   <div className="p-2.5 flex justify-between">
-                    <span className="font-medium text-slate-800">Quality Coordinator (Remicare)</span>
-                    <span className="text-slate-600">Unnati</span>
+                    <span className="font-medium text-slate-800">Complaint Handler</span>
+                    <span className="text-slate-600">Pooja (pooja.v@naturalremedy.com)</span>
                   </div>
                   <div className="p-2.5 flex justify-between">
-                    <span className="font-medium text-slate-800">Quality Coordinator (Phytocare)</span>
-                    <span className="text-slate-600">Shweta</span>
+                    <span className="font-medium text-slate-800">First Responsible Person (FRP)</span>
+                    <span className="text-slate-600">Shiva (shivu@naturalremedy.com) / Sridhar (sridhar.m@naturalremedy.com)</span>
+                  </div>
+                  <div className="p-2.5 flex justify-between">
+                    <span className="font-medium text-slate-800">Responsible Person</span>
+                    <span className="text-slate-600">Natraj (nataraj.s@naturalremedy.com)</span>
                   </div>
                 </div>
               </section>

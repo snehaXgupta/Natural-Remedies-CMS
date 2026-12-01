@@ -46,10 +46,10 @@ export async function getHandlerManager(complaint) {
     }
   }
 
-  // Fallback to designated manager (Thippeswamy: Both FRP Manager & Handler Manager)
+  // Fallback to designated QA Head / Manager (Narayan: Both FRP Manager & Handler Manager)
   const designated = await User.findOne(
     {
-      $or: [{ email: 'thippeswamy@naturalremedies.com' }, { name: /Thippeswamy/i }],
+      $or: [{ email: 'narayan.v@naturalremedy.com' }, { name: /Narayan/i }],
       isActive: true,
     },
     { _id: 1, name: 1, email: 1, designation: 1, roles: 1 }
@@ -110,7 +110,7 @@ export async function updateCapaImplementation(capaId, { actionImplemented, forw
         $or: [
           ...(coordinatorId ? [{ _id: coordinatorId }] : []),
           { roles: { $in: ['admin', 'quality_coordinator'] } },
-          { email: /chandan/i },
+          { email: /pooja\.v@naturalremedy\.com/i },
         ],
         isActive: true,
       }, { _id: 1, email: 1, name: 1 }).lean();
@@ -211,7 +211,7 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
         $or: [
           ...(coordinatorId ? [{ _id: coordinatorId }] : []),
           { roles: { $in: ['admin', 'quality_coordinator'] } },
-          { email: /chandan/i },
+          { email: /pooja\.v@naturalremedy\.com/i },
         ],
         isActive: true,
       }, { _id: 1, email: 1, name: 1 }).lean();
@@ -395,7 +395,7 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
         $or: [
           ...(coordinatorId ? [{ _id: coordinatorId }] : []),
           { roles: { $in: ['admin', 'quality_coordinator'] } },
-          { email: /chandan/i },
+          { email: /pooja\.v@naturalremedy\.com/i },
         ],
         isActive: true,
       }, { _id: 1, email: 1, name: 1 }).lean();
@@ -724,7 +724,7 @@ export async function dispatchMovedToD4Notifications(complaint) {
       $or: [
         ...(coordinatorId ? [{ _id: coordinatorId }] : []),
         { roles: { $in: ['admin', 'quality_coordinator'] } },
-        { email: /chandan/i },
+        { email: /pooja\.v@naturalremedy\.com/i },
       ],
       isActive: true,
     }, { _id: 1, email: 1, name: 1 }).lean();
@@ -773,7 +773,7 @@ export async function dispatchMovedToD4Notifications(complaint) {
       });
     }
 
-    // 4. Identify Assigned Responsible Persons (RP - e.g. Deepak)
+    // 4. Identify Assigned Responsible Persons (RP - e.g. Natraj)
     const capas = await CapaRecord.find({ complaint: cId, deletedAt: null }).lean();
     for (const capa of capas) {
       if (capa.responsiblePerson) {
@@ -845,7 +845,7 @@ export async function closeComplaint(complaintId, body, { user, permissions }) {
       $or: [
         ...(coordinatorId ? [{ _id: coordinatorId }] : []),
         { roles: { $in: ['admin', 'quality_coordinator'] } },
-        { email: /chandan/i },
+        { email: /pooja\.v@naturalremedy\.com/i },
       ],
       isActive: true,
     }, { _id: 1, email: 1, name: 1 }).lean();

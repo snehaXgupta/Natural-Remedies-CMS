@@ -137,7 +137,7 @@ export function AcknowledgeModal({ open, complaint, onClose, onDone }) {
                     {coordEmail ? (
                       <span>{selectedCoordinator?.name || preview.coordinatorName || 'Quality Coordinator'} &lt;{coordEmail}&gt;</span>
                     ) : (
-                      <span>{preview?.coordinatorName || 'Quality Coordinator'} &lt;{preview?.coordinatorTo || 'quality@naturalremedies.com'}&gt;</span>
+                      <span>{preview?.coordinatorName || 'Quality Coordinator'} &lt;{preview?.coordinatorTo || 'pooja.v@naturalremedy.com'}&gt;</span>
                     )}
                   </dd>
                   <dt className="text-slate-500 font-medium">Subject</dt>
@@ -153,9 +153,9 @@ export function AcknowledgeModal({ open, complaint, onClose, onDone }) {
               Assigned Complaint Handler
             </span>
             <p className="font-semibold text-slate-900 text-xs">
-              {selectedCoordinator?.name || preview?.coordinatorName || complaint.coordinator?.name || 'Chandan (Quality Coordinator)'}
+              {selectedCoordinator?.name || preview?.coordinatorName || complaint.coordinator?.name || 'Pooja (Complaint Handler)'}
               <span className="ml-1 text-slate-500 font-normal text-[11px]">
-                &lt;{coordEmail || preview?.coordinatorTo || complaint.coordinator?.email || 'chandan@naturalremedies.com'}&gt;
+                &lt;{coordEmail || preview?.coordinatorTo || complaint.coordinator?.email || 'pooja.v@naturalremedy.com'}&gt;
               </span>
             </p>
           </div>

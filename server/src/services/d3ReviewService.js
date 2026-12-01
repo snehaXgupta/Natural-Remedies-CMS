@@ -90,7 +90,7 @@ export async function readinessIssues(complaintId) {
 
 /**
  * Automatically resolve the FRP's Manager from database mapping.
- * Strategy: FRP direct manager (user.manager) -> Department manager (department.manager) -> Designated FRP Manager (Thippeswamy).
+ * Strategy: FRP direct manager (user.manager) -> Department manager (department.manager) -> Designated QA Head (Narayan).
  */
 export async function getFrpManager(complaint) {
   if (complaint?.frp) {
@@ -110,10 +110,10 @@ export async function getFrpManager(complaint) {
     }
   }
 
-  // Fallback 1: Specifically designated FRP Manager (Thippeswamy)
+  // Fallback 1: Specifically designated QA Head / FRP Manager (Narayan)
   const designated = await User.findOne(
     {
-      $or: [{ email: 'thippeswamy@naturalremedies.com' }, { name: /Thippeswamy/i }],
+      $or: [{ email: 'narayan.v@naturalremedy.com' }, { name: /Narayan/i }],
       isActive: true,
     },
     { _id: 1, name: 1, email: 1, designation: 1, roles: 1 }
@@ -122,12 +122,12 @@ export async function getFrpManager(complaint) {
     return designated;
   }
 
-  // Fallback 2: Any active reviewer with a naturalremedies email
+  // Fallback 2: Any active reviewer with a naturalremedy email
   const reviewer = await User.findOne(
     {
       roles: 'reviewer',
       isActive: true,
-      email: /@naturalremedies\.com$/i,
+      email: /@naturalremedy\.com$/i,
     },
     { _id: 1, name: 1, email: 1, designation: 1, roles: 1 }
   ).lean();
@@ -329,7 +329,7 @@ export async function submit(id, { reviewerId, remarks, idempotencyKey }, { user
 
 async function assertMayDecide(complaint, user, permissions) {
   const isAdmin = permissions.has(P.USERS_MANAGE) || user.roles?.includes('admin');
-  const isHandler = user.roles?.includes('quality_coordinator') || /chandan/i.test(user.name) || /chandan/i.test(user.email);
+  const isHandler = user.roles?.includes('quality_coordinator') || /pooja/i.test(user.name) || /pooja/i.test(user.email);
   if (!permissions.has(P.COMPLAINT_D3_REVIEW) && !isAdmin && !isHandler) throw AppError.forbidden();
   const analysis = await RootCauseAnalysis.findOne({ complaint: complaint._id }).lean();
   if (!isAdmin && analysis && String(analysis.lastSubmittedBy) === String(user._id)) {
