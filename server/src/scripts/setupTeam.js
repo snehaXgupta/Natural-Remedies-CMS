@@ -127,8 +127,8 @@ async function setup() {
   const pooja = await upsertUser({
     name: 'Pooja',
     email: 'pooja.v@naturalremedy.com',
-    designation: 'Complaint Handler / Quality Coordinator',
-    roles: ['quality_coordinator', 'employee'],
+    designation: 'Complaint Handler / Admin',
+    roles: ['quality_coordinator', 'admin', 'employee'],
     department: qaDept._id,
     manager: narayan._id,
   });
