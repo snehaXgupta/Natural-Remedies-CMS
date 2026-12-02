@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { objectId, pageQuery } from './common.js';
+import { objectId, pageQuery, PHONE_REGEX, PHONE_ERROR, normalizePhone } from './common.js';
 import { REPORTER_TYPES, STATUSES, STAGES } from '../config/workflow.js';
 
 const text = (max) => z.string().trim().max(max);
@@ -15,8 +15,8 @@ const blankTo = (empty) => (v) => (typeof v === 'string' && v.trim() === '' ? em
 
 const mobile = (empty) =>
   z.preprocess(
-    blankTo(empty),
-    z.string().trim().regex(/^\+?[0-9 ()-]{7,20}$/, 'Enter a valid mobile number.').nullable().optional(),
+    normalizePhone(empty),
+    z.string().regex(PHONE_REGEX, PHONE_ERROR).nullable().optional(),
   );
 
 const notInFuture = z.coerce
@@ -40,8 +40,8 @@ const d1Fields = (empty) => ({
     mobile: empty === null
       ? mobile(null)
       : z.preprocess(
-          blankTo(undefined),
-          z.string().trim().regex(/^\+?[0-9 ()-]{7,20}$/, 'Enter a valid mobile number.'),
+          normalizePhone(undefined),
+          z.string().regex(PHONE_REGEX, PHONE_ERROR),
         ),
     type: empty === null
       ? z.enum(REPORTER_TYPES, 'Choose Customer, Retailer or Distributor.').nullable().optional()

@@ -29,3 +29,18 @@ export const optionalText = (max) =>
     .max(max)
     .optional()
     .transform((v) => (v === '' ? undefined : v));
+
+export const PHONE_REGEX = /^\+\d{2} \d{10}$/;
+export const PHONE_ERROR = 'Enter mobile number as +XX XXXXXXXXXX (2-digit country code, e.g. +91, followed by 10 digits only).';
+
+export const normalizePhone = (empty) => (v) => {
+  if (typeof v !== 'string') return v;
+  const trimmed = v.trim();
+  if (!trimmed) return empty;
+  const m = trimmed.match(/^\+(\d{2})\s*([\d\s-]+)$/);
+  if (m) {
+    const digits = m[2].replace(/[\s-]/g, '');
+    if (/^\d{10}$/.test(digits)) return `+${m[1]} ${digits}`;
+  }
+  return trimmed;
+};

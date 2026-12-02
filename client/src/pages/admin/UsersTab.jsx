@@ -12,6 +12,7 @@ import { Modal } from '../../components/Modal.jsx';
 import { Pagination } from '../../components/Pagination.jsx';
 import { Loading, ErrorState, EmptyState } from '../../components/States.jsx';
 import { useToast } from '../../components/Toast.jsx';
+import { PhoneInput, validatePhone } from '../../components/PhoneInput.jsx';
 
 const EMPTY = { name: '', email: '', employeeId: '', phone: '', designation: '', department: '', manager: '', roles: [] };
 
@@ -54,8 +55,14 @@ function UserForm({ value, onChange, errors, roles, permissionLabels = {}, depar
       <Field label="Employee ID" error={errors.employeeId}>
         {(p) => <input {...p} className="field-input" value={value.employeeId} onChange={set('employeeId')} />}
       </Field>
-      <Field label="Mobile Number" error={errors.phone} hint="e.g. +91 98765 43210">
-        {(p) => <input {...p} type="tel" placeholder="+91 98765 43210" className="field-input" value={value.phone || ''} onChange={set('phone')} />}
+      <Field label="Mobile Number" error={errors.phone} hint="Format: +XX XXXXXXXXXX (+91 default + 10 digits)">
+        {(p) => (
+          <PhoneInput
+            {...p}
+            value={value.phone || ''}
+            onChange={(val) => onChange({ ...value, phone: val })}
+          />
+        )}
       </Field>
       <Field label="Department" error={errors.department}>
         {(p) => (
@@ -222,8 +229,13 @@ export function UsersTab({ rolesVersion = 0 }) {
     }
   };
 
-  const save = () =>
-    handle('save', async () => {
+  const save = () => {
+    const phoneErr = validatePhone(form.phone, { required: false });
+    if (phoneErr) {
+      setErrors({ phone: phoneErr });
+      return;
+    }
+    return handle('save', async () => {
       if (editing === 'new') {
         const res = await userApi.create(clean(form));
         close();
@@ -238,6 +250,7 @@ export function UsersTab({ rolesVersion = 0 }) {
         notify('Changes saved.');
       }
     });
+  };
 
   const toggleActive = () =>
     handle('active', async () => {

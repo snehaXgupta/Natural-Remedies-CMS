@@ -1,14 +1,12 @@
 import { z } from 'zod';
 import { ALL_PERMISSIONS } from '../auth/permissions.js';
-import { objectId, optionalText, pageQuery, password } from './common.js';
+import { objectId, optionalText, pageQuery, password, PHONE_REGEX, PHONE_ERROR, normalizePhone } from './common.js';
 
 const roleKey = z.string().regex(/^[a-z][a-z0-9_]{1,39}$/, 'Invalid role.');
-const phone = z
-  .string()
-  .trim()
-  .regex(/^\+?[0-9 ()-]{7,20}$/, 'Enter a valid phone number.')
-  .optional()
-  .or(z.literal('').transform(() => undefined));
+const phone = z.preprocess(
+  normalizePhone(undefined),
+  z.string().regex(PHONE_REGEX, PHONE_ERROR).optional(),
+);
 
 const base = {
   name: z.string().trim().min(2, 'Enter the full name.').max(120),

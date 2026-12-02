@@ -1,6 +1,7 @@
 import { useState, useRef } from 'react';
 import { Upload, X, FileText } from 'lucide-react';
 import { Field } from '../../components/Field.jsx';
+import { PhoneInput } from '../../components/PhoneInput.jsx';
 import { ORIGINS } from '../../lib/complaints.js';
 import { SBUS, COUNTRIES, getHqOptionsForCountry } from '../../lib/constants.js';
 
@@ -101,8 +102,14 @@ export function D1Form({
         <Field label="Requestor E-mail" required error={err('requester.email')} hint="Needed to send the acknowledgement email.">
           {(p) => <input {...p} type="email" placeholder="Email" className="field-input" {...field('requester.email')} />}
         </Field>
-        <Field label="Requestor Mobile Number" required error={err('requester.mobile')}>
-          {(p) => <input {...p} type="tel" className="field-input" {...field('requester.mobile')} />}
+        <Field label="Requestor Mobile Number" required error={err('requester.mobile')} hint="Format: +XX XXXXXXXXXX (+91 default + 10 digits)">
+          {(p) => (
+            <PhoneInput
+              {...p}
+              value={value.requester?.mobile || ''}
+              onChange={(val) => onChange({ ...value, requester: { ...value.requester, mobile: val } })}
+            />
+          )}
         </Field>
         {showOrigin && (
           <Field label="Origin" required error={err('origin')}>

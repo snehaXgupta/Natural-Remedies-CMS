@@ -20,6 +20,7 @@ import { complaintApi, userApi } from '../../api/endpoints.js';
 import { readError } from '../../api/client.js';
 import { useToast } from '../../components/Toast.jsx';
 import { useAuth } from '../../auth/AuthContext.jsx';
+import { PhoneInput, normalizePhoneValue, validatePhone } from '../../components/PhoneInput.jsx';
 import { SBUS, COUNTRIES, getHqOptionsForCountry } from '../../lib/constants.js';
 
 /** Formats a date object to YYYY-MM-DD */
@@ -122,7 +123,7 @@ export function NewComplaintPage() {
         ...prev.requester,
         name: emp.name || '',
         email: emp.email || '',
-        mobile: emp.phone || prev.requester.mobile || '',
+        mobile: normalizePhoneValue(emp.phone || '') || prev.requester.mobile || '',
       },
     }));
     setEmpDropdownOpen(false);
@@ -185,8 +186,9 @@ export function NewComplaintPage() {
     if (!form.requester.email?.trim()) {
       clientErrors['requester.email'] = 'Enter a valid email address.';
     }
-    if (!form.requester.mobile?.trim()) {
-      clientErrors['requester.mobile'] = 'Enter a valid mobile number.';
+    const mobileErr = validatePhone(form.requester.mobile, { required: true });
+    if (mobileErr) {
+      clientErrors['requester.mobile'] = mobileErr;
     }
     if (!form.sbu) {
       clientErrors.sbu = 'Enter the SBU.';
@@ -551,11 +553,13 @@ export function NewComplaintPage() {
                 <span className="text-red-600 mr-0.5">*</span>Requestor Mobile
               </label>
               <div className="flex-1">
-                <input
-                  type="tel"
+                <PhoneInput
+                  compact
                   value={form.requester.mobile}
-                  onChange={(e) => setForm({ ...form, requester: { ...form.requester, mobile: e.target.value } })}
-                  className="h-8 w-full rounded border border-slate-300 bg-white px-2.5 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
+                  onChange={(val) => {
+                    setForm({ ...form, requester: { ...form.requester, mobile: val } });
+                    if (errors['requester.mobile']) setErrors((prev) => ({ ...prev, 'requester.mobile': undefined }));
+                  }}
                 />
                 {errors['requester.mobile'] && <p className="text-[10px] text-red-600 mt-1">{errors['requester.mobile']}</p>}
               </div>
