@@ -854,7 +854,6 @@ export function ComplaintDetailPage() {
     setHistoryKey((k) => k + 1);
     setTimeout(() => setHistoryKey((k) => k + 1), 2500);
   };
-  const sfRecordId = c.salesforceId || (c._id ? `a0QC4${String(c._id).slice(-13).padStart(13, '0')}` : 'a0QC4000001l0BhMAJ');
 
   const handleGeneratePdf = () => {
     setReportModalOpen(true);
@@ -1005,7 +1004,6 @@ export function ComplaintDetailPage() {
             <div>
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 font-medium">
                 <span>Complaint</span>
-                <span className="text-slate-400">({sfRecordId})</span>
               </div>
               <div className="flex items-center gap-2.5">
                 <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
