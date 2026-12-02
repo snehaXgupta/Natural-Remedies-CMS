@@ -10,8 +10,20 @@ export async function listRoles(_req, res) {
   return ok(res, await roleService.listRoles(), { permissionLabels: PERMISSION_LABELS });
 }
 
+export async function createRole(req, res) {
+  return created(res, await roleService.createRole(req.body, req.user, requestContext(req)));
+}
+
 export async function updateRole(req, res) {
   return ok(res, await roleService.updateRolePermissions(req.params.key, req.body.permissions, req.user, requestContext(req)));
+}
+
+export async function updateRoleDetails(req, res) {
+  return ok(res, await roleService.updateRole(req.params.key, req.body, req.user, requestContext(req)));
+}
+
+export async function deleteRole(req, res) {
+  return ok(res, await roleService.deleteRole(req.params.key, req.user, requestContext(req)));
 }
 
 export async function listDepartments(req, res) {

@@ -13,13 +13,20 @@ import {
   AlertTriangle,
   Search,
   Trash2,
+  Users,
+  ShieldCheck,
+  Building2,
 } from 'lucide-react';
 import { lookupApi, settingsApi } from '../../api/endpoints.js';
 import { readError } from '../../api/client.js';
+import { useAuth } from '../../auth/AuthContext.jsx';
 import { useAsync } from '../../lib/useAsync.js';
 import { Button } from '../../components/Button.jsx';
 import { Loading, ErrorState } from '../../components/States.jsx';
 import { useToast } from '../../components/Toast.jsx';
+import { UsersTab } from '../admin/UsersTab.jsx';
+import { RolesTab } from '../admin/RolesTab.jsx';
+import { DepartmentsTab } from '../admin/DepartmentsTab.jsx';
 
 /* ---------------- TAB 1: Minimalist Picklist Manager ---------------- */
 
@@ -937,9 +944,72 @@ function EmailTemplatesTab({ initialTemplates }) {
   );
 }
 
+/* ---------------- TAB 0: Master (Users, Roles & Permissions) ---------------- */
+
+function MasterAccessTab() {
+  const { canAny } = useAuth();
+  const [rolesVersion, setRolesVersion] = useState(0);
+
+  const subTabs = [
+    { key: 'users', label: 'Users', icon: Users, any: ['users.manage'] },
+    { key: 'roles', label: 'Roles & Permissions', icon: ShieldCheck, any: ['roles.manage', 'users.manage'] },
+    { key: 'departments', label: 'Departments', icon: Building2, any: ['departments.manage'] },
+  ].filter((t) => canAny(...t.any));
+
+  const [subTab, setSubTab] = useState(() => subTabs[0]?.key || 'users');
+  const activeSub = subTabs.find((t) => t.key === subTab) || subTabs[0];
+
+  if (!activeSub) {
+    return (
+      <div className="p-6 text-center text-xs text-slate-500">
+        You do not have permission to manage users, roles, or departments.
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+        <div>
+          <h2 className="text-sm font-bold text-slate-800">User, Role &amp; Permission Master</h2>
+          <p className="text-xs text-slate-500">
+            Add, edit, deactivate, and assign roles to users; create custom roles and configure permissions.
+          </p>
+        </div>
+        <div className="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5 text-xs">
+          {subTabs.map((t) => {
+            const Icon = t.icon;
+            const isActive = activeSub.key === t.key;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setSubTab(t.key)}
+                className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 font-medium transition-colors cursor-pointer ${
+                  isActive
+                    ? 'bg-white text-[#0176d3] shadow-2xs font-semibold'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {activeSub.key === 'users' && <UsersTab rolesVersion={rolesVersion} />}
+      {activeSub.key === 'roles' && <RolesTab onRolesChanged={() => setRolesVersion((v) => v + 1)} />}
+      {activeSub.key === 'departments' && <DepartmentsTab />}
+    </div>
+  );
+}
+
 /* ---------------- Main Settings Page (Salesforce Setup Console) ---------------- */
 
 const SETUP_ITEMS = [
+  { key: 'master', label: 'Master (Users & Roles)', icon: Users, any: ['users.manage', 'roles.manage', 'departments.manage'] },
   { key: 'failureTypes', label: 'Types of Failure', icon: AlertTriangle },
   { key: 'picklists', label: 'Picklists & Master Data', icon: List },
   { key: 'sla', label: 'SLA Milestones', icon: Clock },
@@ -948,12 +1018,14 @@ const SETUP_ITEMS = [
 ];
 
 export function SettingsPage() {
-  const [activeTab, setActiveTab] = useState('picklists');
+  const { canAny } = useAuth();
+  const visibleItems = SETUP_ITEMS.filter((item) => !item.any || canAny(...item.any));
+  const [activeTab, setActiveTab] = useState(() => (canAny('users.manage', 'roles.manage', 'departments.manage') ? 'master' : 'picklists'));
   const lookupQuery = useAsync(() => lookupApi.all(true), []);
   const settingsQuery = useAsync(() => settingsApi.get(), []);
 
-  const loading = (lookupQuery.loading && !lookupQuery.data) || (settingsQuery.loading && !settingsQuery.data);
-  const error = lookupQuery.error || settingsQuery.error;
+  const loading = activeTab !== 'master' && ((lookupQuery.loading && !lookupQuery.data) || (settingsQuery.loading && !settingsQuery.data));
+  const error = activeTab !== 'master' ? (lookupQuery.error || settingsQuery.error) : null;
 
   return (
     <div className="space-y-3">
@@ -975,11 +1047,11 @@ export function SettingsPage() {
       </div>
 
       {/* Salesforce 2-Column Minimalist Setup Panel */}
-      <div className="grid gap-3 md:grid-cols-[13rem_minmax(0,1fr)]">
+      <div className="grid gap-3 md:grid-cols-[13.5rem_minmax(0,1fr)]">
         {/* Left Navigation Tree */}
         <aside className="bg-white border border-slate-200 rounded-md shadow-2xs p-1.5 h-fit">
           <nav className="space-y-0.5 text-xs">
-            {SETUP_ITEMS.map((item) => {
+            {visibleItems.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.key;
               return (
@@ -1002,7 +1074,7 @@ export function SettingsPage() {
         </aside>
 
         {/* Right Content Panel */}
-        <main className="bg-white border border-slate-200 rounded-md p-4 shadow-2xs">
+        <main className="bg-white border border-slate-200 rounded-md p-4 shadow-2xs min-w-0">
           {loading ? (
             <div className="py-12 flex justify-center">
               <Loading label="Loading settings..." />
@@ -1011,6 +1083,7 @@ export function SettingsPage() {
             <ErrorState message={error} onRetry={() => { lookupQuery.reload(); settingsQuery.reload(); }} />
           ) : (
             <div>
+              {activeTab === 'master' && <MasterAccessTab />}
               {activeTab === 'failureTypes' && (
                 <TypesOfFailureTab data={lookupQuery.data} reload={lookupQuery.reload} />
               )}

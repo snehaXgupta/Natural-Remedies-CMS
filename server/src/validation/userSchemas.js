@@ -45,6 +45,22 @@ export const directoryQuery = z.object({
   search: z.string().trim().max(100).optional(),
 });
 
+export const createRoleBody = z.object({
+  key: roleKey.optional(),
+  name: z.string().trim().min(2, 'Enter a role name (at least 2 characters).').max(80),
+  description: optionalText(300),
+  permissions: z.array(z.enum(ALL_PERMISSIONS, 'Unknown permission.')).max(100).default([]),
+});
+
+export const updateRoleMetaBody = z
+  .object({
+    name: z.string().trim().min(2, 'Enter a role name.').max(80),
+    description: z.string().trim().max(300),
+    permissions: z.array(z.enum(ALL_PERMISSIONS, 'Unknown permission.')).max(100),
+  })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, 'Nothing to update.');
+
 export const updateRoleBody = z.object({
   permissions: z.array(z.enum(ALL_PERMISSIONS, 'Unknown permission.')).max(100),
 });

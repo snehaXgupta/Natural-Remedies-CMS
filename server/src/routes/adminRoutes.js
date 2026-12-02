@@ -7,14 +7,17 @@ import { requirePermission, requireAnyPermission } from '../middleware/authorize
 import { validate } from '../middleware/validate.js';
 import { PERMISSIONS as P } from '../auth/permissions.js';
 import { idParams } from '../validation/common.js';
-import { roleParams, updateRoleBody, departmentBody, updateDepartmentBody } from '../validation/userSchemas.js';
+import { roleParams, createRoleBody, updateRoleBody, updateRoleMetaBody, departmentBody, updateDepartmentBody } from '../validation/userSchemas.js';
 
 const r = Router();
 
 r.get('/meta', c.meta);
 
 r.get('/roles', requireAnyPermission(P.ROLES_MANAGE, P.USERS_MANAGE), c.listRoles);
+r.post('/roles', requirePermission(P.ROLES_MANAGE), validate({ body: createRoleBody }), c.createRole);
 r.put('/roles/:key/permissions', requirePermission(P.ROLES_MANAGE), validate({ params: roleParams, body: updateRoleBody }), c.updateRole);
+r.patch('/roles/:key', requirePermission(P.ROLES_MANAGE), validate({ params: roleParams, body: updateRoleMetaBody }), c.updateRoleDetails);
+r.delete('/roles/:key', requirePermission(P.ROLES_MANAGE), validate({ params: roleParams }), c.deleteRole);
 
 // Any signed-in user may read active departments (needed for forms).
 r.get('/departments', c.listDepartments);

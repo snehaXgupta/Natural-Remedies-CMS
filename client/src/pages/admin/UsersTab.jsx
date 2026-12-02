@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Plus, Search, Copy } from 'lucide-react';
+import { Plus, Search, Copy, Trash2, RotateCcw } from 'lucide-react';
 import { userApi, adminApi } from '../../api/endpoints.js';
 import { readError } from '../../api/client.js';
 import { useAuth } from '../../auth/AuthContext.jsx';
@@ -15,20 +15,33 @@ import { useToast } from '../../components/Toast.jsx';
 
 const EMPTY = { name: '', email: '', employeeId: '', phone: '', designation: '', department: '', manager: '', roles: [] };
 
-function useReferenceData() {
-  const [ref, setRef] = useState({ roles: [], departments: [], directory: [] });
-  useEffect(() => {
+function useReferenceData(refreshTrigger = 0) {
+  const [ref, setRef] = useState({ roles: [], permissionLabels: {}, departments: [], directory: [] });
+  const loadRef = () => {
     Promise.all([adminApi.roles(), adminApi.departments(), userApi.directory()])
-      .then(([r, d, dir]) => setRef({ roles: r.data, departments: d.data, directory: dir || [] }))
+      .then(([r, d, dir]) =>
+        setRef({
+          roles: r.data || [],
+          permissionLabels: r.meta?.permissionLabels || {},
+          departments: d.data || [],
+          directory: dir || [],
+        })
+      )
       .catch(() => {});
-  }, []);
-  return ref;
+  };
+  useEffect(loadRef, [refreshTrigger]);
+  return { ...ref, reloadRef: loadRef };
 }
 
-function UserForm({ value, onChange, errors, roles, departments, directory = [], editingId, isEdit }) {
+function UserForm({ value, onChange, errors, roles, permissionLabels = {}, departments, directory = [], editingId, isEdit }) {
   const set = (k) => (e) => onChange({ ...value, [k]: e.target.value });
   const toggleRole = (key) =>
     onChange({ ...value, roles: value.roles.includes(key) ? value.roles.filter((r) => r !== key) : [...value.roles, key] });
+  const effectivePermissions = Array.from(
+    new Set(
+      (value.roles || []).flatMap((k) => roles.find((r) => r.key === k)?.permissions || [])
+    )
+  );
 
   return (
     <div className="grid gap-4 sm:grid-cols-2">
@@ -80,14 +93,34 @@ function UserForm({ value, onChange, errors, roles, departments, directory = [],
             <label key={r.key} className="flex cursor-pointer items-start gap-2.5">
               <input type="checkbox" className="mt-1 accent-brand" checked={value.roles.includes(r.key)} onChange={() => toggleRole(r.key)} />
               <span>
-                <span className="font-medium">{r.name}</span>
-                <span className="block text-sm text-ink-muted">{r.description}</span>
+                <span className="font-medium">
+                  {r.name}
+                  {!r.isSystem && <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.2 text-[10px] font-medium text-slate-600">Custom</span>}
+                </span>
+                <span className="block text-sm text-ink-muted">{r.description || `${(r.permissions || []).length} permission(s)`}</span>
               </span>
             </label>
           ))}
         </div>
         {errors.roles && <p className="mt-1 text-sm text-bad">{errors.roles}</p>}
       </fieldset>
+      <div className="sm:col-span-2 rounded border border-slate-200 bg-slate-50/70 p-3">
+        <div className="flex items-center justify-between mb-1.5">
+          <span className="text-xs font-semibold text-slate-700">Effective Permissions ({effectivePermissions.length})</span>
+          <span className="text-[11px] text-slate-500">Inherited from assigned roles</span>
+        </div>
+        {effectivePermissions.length === 0 ? (
+          <p className="text-xs text-slate-400 italic">Select one or more roles above to grant permissions.</p>
+        ) : (
+          <div className="flex flex-wrap gap-1">
+            {effectivePermissions.map((p) => (
+              <span key={p} className="rounded bg-white border border-slate-200 px-2 py-0.5 text-[11px] text-slate-700">
+                {permissionLabels[p] || p}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -130,10 +163,10 @@ function TemporaryPassword({ open, info, onClose }) {
   );
 }
 
-export function UsersTab() {
+export function UsersTab({ rolesVersion = 0 }) {
   const { user: me } = useAuth();
   const notify = useToast();
-  const { roles, departments, directory } = useReferenceData();
+  const { roles, permissionLabels, departments, directory, reloadRef } = useReferenceData(rolesVersion);
   const roleName = (key) => roles.find((r) => r.key === key)?.name || key;
 
   const [filters, setFilters] = useState({ search: '', role: '', status: 'active', page: 1 });
@@ -144,6 +177,7 @@ export function UsersTab() {
   );
 
   const [editing, setEditing] = useState(null); // null | 'new' | user
+  const [confirmToggleUser, setConfirmToggleUser] = useState(null);
   const [form, setForm] = useState(EMPTY);
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState(null);
@@ -194,11 +228,13 @@ export function UsersTab() {
         const res = await userApi.create(clean(form));
         close();
         list.reload();
+        reloadRef();
         setTemp({ name: res.data.user.name, password: res.data.temporaryPassword });
       } else {
         await userApi.update(editing._id, clean(form));
         close();
         list.reload();
+        reloadRef();
         notify('Changes saved.');
       }
     });
@@ -206,10 +242,29 @@ export function UsersTab() {
   const toggleActive = () =>
     handle('active', async () => {
       await userApi.update(editing._id, { isActive: !editing.isActive });
-      notify(editing.isActive ? `${editing.name} can no longer sign in.` : `${editing.name} can sign in again.`);
+      notify(editing.isActive ? `${editing.name} deactivated and hidden from active users.` : `${editing.name} can sign in again.`);
       close();
       list.reload();
+      reloadRef();
     });
+
+  const handleRowConfirmToggle = async () => {
+    if (!confirmToggleUser) return;
+    setBusy('row-toggle');
+    try {
+      await userApi.update(confirmToggleUser._id, { isActive: !confirmToggleUser.isActive });
+      notify(confirmToggleUser.isActive
+        ? `${confirmToggleUser.name} deactivated and hidden from active users.`
+        : `${confirmToggleUser.name} reactivated.`);
+      setConfirmToggleUser(null);
+      list.reload();
+      reloadRef();
+    } catch (err) {
+      notify(readError(err).message, 'bad');
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const reset = () =>
     handle('reset', async () => {
@@ -305,8 +360,33 @@ export function UsersTab() {
                     </div>
                   </td>
                   <td className="whitespace-nowrap px-4 py-2.5 text-sm text-ink-muted">{u.lastLoginAt ? formatDateTime(u.lastLoginAt) : 'Never'}</td>
-                  <td className="px-4 py-2.5 text-right">
-                    <Button size="sm" variant="ghost" onClick={() => openEdit(u)}>Edit</Button>
+                  <td className="whitespace-nowrap px-4 py-2.5 text-right">
+                    <div className="inline-flex items-center gap-1">
+                      <Button size="sm" variant="ghost" onClick={() => openEdit(u)}>Edit</Button>
+                      {u._id !== me._id && (
+                        u.isActive ? (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmToggleUser(u)}
+                            className="rounded p-1.5 text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                            title="Deactivate / remove from active list"
+                            aria-label={`Deactivate ${u.name}`}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmToggleUser(u)}
+                            className="rounded p-1.5 text-emerald-600 hover:bg-emerald-50 transition-colors cursor-pointer"
+                            title="Reactivate user"
+                            aria-label={`Reactivate ${u.name}`}
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                          </button>
+                        )
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -340,7 +420,34 @@ export function UsersTab() {
         }
       >
         {formError && <p className="mb-4 rounded border border-bad/20 bg-bad-soft px-3 py-2 text-sm text-bad" role="alert">{formError}</p>}
-        {editing && <UserForm value={form} onChange={setForm} errors={errors} roles={roles} departments={departments} directory={directory} editingId={editing === 'new' ? null : editing._id} isEdit={editing !== 'new'} />}
+        {editing && <UserForm value={form} onChange={setForm} errors={errors} roles={roles} permissionLabels={permissionLabels} departments={departments} directory={directory} editingId={editing === 'new' ? null : editing._id} isEdit={editing !== 'new'} />}
+      </Modal>
+
+      <Modal
+        open={Boolean(confirmToggleUser)}
+        onClose={() => setConfirmToggleUser(null)}
+        title={confirmToggleUser?.isActive ? `Deactivate ${confirmToggleUser?.name}?` : `Reactivate ${confirmToggleUser?.name}?`}
+        description={confirmToggleUser?.isActive
+          ? 'The user will no longer be able to sign in and will be hidden from the active user list, while all historical complaint records remain intact.'
+          : 'The user will regain access to sign in with their assigned roles and permissions.'}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setConfirmToggleUser(null)}>Cancel</Button>
+            <Button
+              variant={confirmToggleUser?.isActive ? 'danger' : 'primary'}
+              loading={busy === 'row-toggle'}
+              onClick={handleRowConfirmToggle}
+            >
+              {confirmToggleUser?.isActive ? 'Deactivate user' : 'Reactivate user'}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-ink-muted">
+          {confirmToggleUser?.isActive
+            ? `You can view or restore ${confirmToggleUser?.name} anytime by switching the Status filter to "Deactivated".`
+            : `Restore active access for ${confirmToggleUser?.name} (${confirmToggleUser?.email})?`}
+        </p>
       </Modal>
 
       <TemporaryPassword open={Boolean(temp)} info={temp} onClose={() => setTemp(null)} />

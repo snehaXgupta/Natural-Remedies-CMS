@@ -21,7 +21,10 @@ export const userApi = {
 export const adminApi = {
   meta: () => data(api.get('/meta')),
   roles: () => data(api.get('/roles')),
+  createRole: (body) => data(api.post('/roles', body)),
   updateRole: (key, permissions) => data(api.put(`/roles/${key}/permissions`, { permissions })),
+  updateRoleDetails: (key, body) => data(api.patch(`/roles/${key}`, body)),
+  deleteRole: (key) => data(api.delete(`/roles/${key}`)),
   departments: (includeInactive = false) => data(api.get('/departments', { params: { includeInactive } })),
   createDepartment: (body) => data(api.post('/departments', body)),
   updateDepartment: (id, body) => data(api.patch(`/departments/${id}`, body)),
