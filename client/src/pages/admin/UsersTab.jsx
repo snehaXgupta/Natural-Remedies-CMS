@@ -85,7 +85,7 @@ function UserForm({ value, onChange, errors, roles, permissionLabels = {}, depar
               .filter((m) => !editingId || String(m._id) !== String(editingId))
               .map((m) => (
                 <option key={m._id} value={m._id}>
-                  {m.name} {m.designation ? `(${m.designation})` : ''} - {m.email}
+                  {m.name} - {m.email}
                 </option>
               ))}
           </select>
@@ -352,15 +352,12 @@ export function UsersTab({ rolesVersion = 0 }) {
                   </td>
                   <td className="px-4 py-2.5 text-ink-muted">{u.employeeId || '—'}</td>
                   <td className="px-4 py-2.5 text-ink-muted">{u.department?.name || <span className="text-ink-faint">—</span>}</td>
-                  <td className="px-4 py-2.5 text-ink-muted">
-                    {u.phone ? <span className="font-mono text-xs text-slate-800">{u.phone}</span> : <span className="text-ink-faint">—</span>}
+                  <td className="whitespace-nowrap px-4 py-2.5 text-ink-muted">
+                    {u.phone ? <span className="font-mono text-xs text-slate-800 whitespace-nowrap">{u.phone}</span> : <span className="text-ink-faint">—</span>}
                   </td>
-                  <td className="px-4 py-2.5">
+                  <td className="whitespace-nowrap px-4 py-2.5">
                     {u.manager ? (
-                      <div>
-                        <div className="font-medium text-slate-800 text-xs">{u.manager.name}</div>
-                        {u.manager.designation && <div className="text-[11px] text-ink-muted">{u.manager.designation}</div>}
-                      </div>
+                      <span className="font-medium text-slate-800 text-xs">{u.manager.name}</span>
                     ) : (
                       <span className="text-ink-faint">—</span>
                     )}
