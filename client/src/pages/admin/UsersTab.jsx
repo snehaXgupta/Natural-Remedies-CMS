@@ -49,13 +49,13 @@ function UserForm({ value, onChange, errors, roles, permissionLabels = {}, depar
       <Field label="Full name" required error={errors.name} className="sm:col-span-2">
         {(p) => <input {...p} className="field-input" value={value.name} onChange={set('name')} autoComplete="off" />}
       </Field>
-      <Field label="Work email" required error={errors.email} hint={isEdit ? 'Used to sign in.' : 'Used to sign in and for complaint notifications.'}>
+      <Field label="Work email" required error={errors.email}>
         {(p) => <input {...p} type="email" className="field-input" value={value.email} onChange={set('email')} autoComplete="off" />}
       </Field>
       <Field label="Employee ID" error={errors.employeeId}>
         {(p) => <input {...p} className="field-input" value={value.employeeId} onChange={set('employeeId')} />}
       </Field>
-      <Field label="Mobile Number" error={errors.phone} hint="Format: +XX XXXXXXXXXX (+91 default + 10 digits)">
+      <Field label="Mobile Number" error={errors.phone}>
         {(p) => (
           <PhoneInput
             {...p}
@@ -77,7 +77,7 @@ function UserForm({ value, onChange, errors, roles, permissionLabels = {}, depar
       <Field label="Designation" error={errors.designation}>
         {(p) => <input {...p} className="field-input" value={value.designation} onChange={set('designation')} />}
       </Field>
-      <Field label="Reporting Manager" error={errors.manager} className="sm:col-span-2" hint="Used for automatic D3 RCA approvals and D4 escalation workflows.">
+      <Field label="Reporting Manager" error={errors.manager} className="sm:col-span-2">
         {(p) => (
           <select {...p} className="field-input" value={value.manager || ''} onChange={set('manager')}>
             <option value="">No manager (Head of org / Independent)</option>

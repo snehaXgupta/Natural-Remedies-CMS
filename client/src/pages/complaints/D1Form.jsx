@@ -102,7 +102,7 @@ export function D1Form({
         <Field label="Requestor E-mail" required error={err('requester.email')} hint="Needed to send the acknowledgement email.">
           {(p) => <input {...p} type="email" placeholder="Email" className="field-input" {...field('requester.email')} />}
         </Field>
-        <Field label="Requestor Mobile Number" required error={err('requester.mobile')} hint="Format: +XX XXXXXXXXXX (+91 default + 10 digits)">
+        <Field label="Requestor Mobile Number" required error={err('requester.mobile')}>
           {(p) => (
             <PhoneInput
               {...p}
