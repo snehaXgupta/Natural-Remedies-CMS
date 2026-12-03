@@ -1598,12 +1598,20 @@ export function ReportsPage() {
   });
   const [tableSearch, setTableSearch] = useState('');
 
+  const extractCapaItems = (res) => {
+    if (Array.isArray(res)) return res;
+    if (Array.isArray(res?.items)) return res.items;
+    if (Array.isArray(res?.data?.items)) return res.data.items;
+    if (Array.isArray(res?.data)) return res.data;
+    return [];
+  };
+
   // Fetch real complaints and live CAPA report rows from MongoDB on mount
   useEffect(() => {
     complaintApi
       .list({ limit: 100 })
       .then((res) => {
-        const items = Array.isArray(res) ? res : res?.data || res?.items || [];
+        const items = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : Array.isArray(res?.items) ? res.items : [];
         if (items.length > 0) {
           setDbComplaints(items);
         }
@@ -1612,8 +1620,7 @@ export function ReportsPage() {
     reportApi
       .capaReport()
       .then((res) => {
-        const items = Array.isArray(res) ? res : res?.items || res?.data || [];
-        setDbCapaRows(items);
+        setDbCapaRows(extractCapaItems(res));
       })
       .catch(() => {});
   }, []);
@@ -2667,7 +2674,8 @@ export function ReportsPage() {
 
   // Map live CAPA records joined from MongoDB for CAPA Reports
   const mappedCapaRows = useMemo(() => {
-    return dbCapaRows.map((r, i) => {
+    const safeRows = Array.isArray(dbCapaRows) ? dbCapaRows : [];
+    return safeRows.map((r, i) => {
       const createdDate = r.createdAt ? new Date(r.createdAt) : (r.complaintDate ? new Date(r.complaintDate) : new Date());
       let sbuVal = r.sbu;
       if (!sbuVal) {
@@ -4954,8 +4962,7 @@ export function ReportsPage() {
                   reportApi
                     .capaReport()
                     .then((res) => {
-                      const items = Array.isArray(res) ? res : res?.items || res?.data || [];
-                      setDbCapaRows(items);
+                      setDbCapaRows(extractCapaItems(res));
                     })
                     .catch(() => {});
                 }}
