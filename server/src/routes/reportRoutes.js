@@ -19,6 +19,8 @@ r.use(requirePermission(P.REPORTS_VIEW));
 
 r.get('/summary', validate({ query }), async (req, res) => ok(res, await reports.summary(req.validQuery, req.user, req.permissions)));
 
+r.get('/capa', validate({ query }), async (req, res) => ok(res, await reports.capaReport(req.validQuery, req.user, req.permissions)));
+
 r.get('/complaints.csv', validate({ query }), async (req, res) => {
   const csv = await reports.complaintsCsv(req.validQuery, req.user, req.permissions);
   // Bulk exports of complaint data are recorded.

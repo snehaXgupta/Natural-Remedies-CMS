@@ -87,4 +87,104 @@ describe('reports', () => {
     expect(await models.AuditLog.countDocuments({ action: 'report.export' })).toBe(1);
     expect(csvCell('-1+2')).toBe(`"'-1+2"`);
   });
+
+  it('returns CAPA - Complaint Report rows joined with Complaint, RootCause, working days, sorted descending', async () => {
+    const qc = await makeUser({ roles: ['quality_coordinator'] });
+    const resp = await makeUser({ roles: ['frp'], name: 'Sridhar M' });
+    const cOld = await makeComplaint(qc, {
+      complaintNumber: 'HHP-26-09-010',
+      sbu: 'HHP',
+      shortDescription: 'Assay mismatch',
+      complaintDate: new Date('2026-11-02T09:00:00Z'),
+    });
+    const cNew = await makeComplaint(qc, {
+      complaintNumber: 'HHP-26-09-048',
+      sbu: 'HHP',
+      shortDescription: 'Assay of gutgard is not matching',
+      complaintDate: new Date('2026-11-09T09:00:00Z'),
+    });
+    await Complaint.updateOne(
+      { _id: cNew._id },
+      { stage: 'D3', 'd2.investigation.typeOfFailure': 'Assay' },
+    );
+    await Complaint.updateOne(
+      { _id: cOld._id },
+      { stage: 'D4', 'd2.investigation.typeOfFailure': 'Packaging' },
+    );
+    const rcaNew = await RootCauseAnalysis.create({
+      complaint: cNew._id,
+      status: 'APPROVED',
+      reviewedAt: new Date('2026-11-12T15:00:00Z'),
+    });
+    const rcaOld = await RootCauseAnalysis.create({
+      complaint: cOld._id,
+      status: 'APPROVED',
+      reviewedAt: new Date('2026-11-04T12:00:00Z'),
+    });
+    const rcNew = await RootCause.create({
+      complaint: cNew._id,
+      analysis: rcaNew._id,
+      category: 'Method',
+      description: 'Customer used working standard instead of reference standard.',
+    });
+    const rcOld = await RootCause.create({
+      complaint: cOld._id,
+      analysis: rcaOld._id,
+      category: 'Machine',
+      description: 'Sealer temperature drift',
+    });
+    await CapaRecord.create({
+      capaNumber: 'CAPA-391',
+      complaint: cNew._id,
+      rootCause: rcNew._id,
+      capaRequired: true,
+      category: 'CA',
+      responsiblePerson: resp._id,
+      actionImplemented: 'Shared reference standard SOP',
+      effectivenessReview: 'Verified across 3 batches',
+      isClosed: false,
+    });
+    await CapaRecord.create({
+      capaNumber: 'CAPA-100',
+      complaint: cOld._id,
+      rootCause: rcOld._id,
+      capaRequired: true,
+      category: 'PA',
+      responsiblePerson: resp._id,
+      isClosed: true,
+    });
+    await CapaRecord.create({
+      capaNumber: 'CAPA-DEL',
+      complaint: cNew._id,
+      rootCause: rcNew._id,
+      deletedAt: new Date(),
+    });
+
+    const res = await (await signIn(qc)).get('/api/reports/capa').expect(200);
+    const report = res.body.data;
+    expect(report.total).toBe(2);
+    expect(report.items.map((r) => r.complaintNo)).toEqual([cNew.complaintNumber, cOld.complaintNumber]);
+    expect(report.items[0]).toMatchObject({
+      complaintNo: cNew.complaintNumber,
+      shortDescription: 'Assay of gutgard is not matching',
+      typeOfFailure: 'Assay',
+      stage: 'D3',
+      capaName: 'CAPA-391',
+      capaCategory: 'CA',
+      responsiblePerson: 'Sridhar M',
+      rcDescription: 'Customer used working standard instead of reference standard.',
+      rcCategory: 'Method',
+      actionImplemented: 'Shared reference standard SOP',
+      effectivenessReview: 'Verified across 3 batches',
+      capaClosed: false,
+      d1ToD3WorkingDays: 3,
+    });
+    expect(report.items[1]).toMatchObject({
+      complaintNo: cOld.complaintNumber,
+      capaName: 'CAPA-100',
+      capaClosed: true,
+      d1ToD3WorkingDays: 2,
+    });
+    expect(report.sumD1ToD3WorkingDays).toBe(5);
+  });
 });

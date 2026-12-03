@@ -118,6 +118,7 @@ export const inAppApi = {
 
 export const reportApi = {
   summary: (params) => data(api.get('/reports/summary', { params })),
+  capaReport: (params) => data(api.get('/reports/capa', { params })),
   csvUrl: (params) => {
     const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString();
     return `${api.defaults.baseURL}/reports/complaints.csv${q ? `?${q}` : ''}`;

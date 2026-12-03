@@ -92,9 +92,22 @@ export const AVAILABLE_FIELDS = [
   { id: 'd4Duration', label: 'D4 Duration', type: 'duration', category: 'SLA Tracking' },
   { id: 'd4Status', label: 'D4 Completion Status', type: 'text', category: 'SLA Tracking' },
   { id: 'overallSla', label: 'Overall SLA Status', type: 'sla_dot', category: 'SLA Tracking' },
+  { id: 'shortDescription', label: 'Complaint: Short Description of the Complaint', type: 'text', category: 'Quality' },
+  { id: 'complaintTypeOfFailure', label: 'Complaint: Type of failure', type: 'text', category: 'Investigation' },
+  { id: 'complaintStage', label: 'Complaint Stage', type: 'badge', category: 'Status' },
+  { id: 'capaName', label: 'CAPA: CAPA Name', type: 'mono', category: 'CAPA' },
+  { id: 'capaCategory', label: 'CA/PA', type: 'text', category: 'CAPA' },
+  { id: 'responsiblePerson', label: 'Responsible Person', type: 'text', category: 'CAPA' },
+  { id: 'rcDescription', label: 'Root Cause Description', type: 'text', category: 'Root Cause' },
+  { id: 'rcCategory', label: 'Root Cause Category', type: 'text', category: 'Root Cause' },
+  { id: 'actionImplemented', label: 'Action Implemented', type: 'text', category: 'CAPA' },
+  { id: 'effectivenessReview', label: 'CAPA Effectiveness Review', type: 'text', category: 'CAPA' },
+  { id: 'capaClosed', label: 'CAPA Closed', type: 'boolean', category: 'CAPA' },
+  { id: 'd1ToD3WorkingDays', label: 'Complaint: D1 to D3 Working Days', type: 'number', category: 'SLA Tracking' },
 ];
 
 export const AVAILABLE_GROUP_FIELDS = [
+  { id: 'complaintNo', label: 'Complaint: Complaint No' },
   { id: 'sbu', label: 'SBU' },
   { id: 'slaStatus', label: 'SLA Status' },
   { id: 'manufacturingLocation', label: 'Manufacturing Location' },
@@ -120,6 +133,8 @@ const FILTERABLE_FIELDS = [
   { id: 'manufacturingLocation', label: 'Manufacturing Location', category: 'Manufacturing' },
   { id: 'category', label: 'Category (Efficacy/Non-Efficacy)', category: 'Product' },
   { id: 'financialYear', label: 'FinancialYear', category: 'Identification' },
+  { id: 'rcCategory', label: 'Root Cause Category', category: 'Root Cause' },
+  { id: 'capaCategory', label: 'CA/PA', category: 'CAPA' },
 ];
 
 // Salesforce Lightning Report Chart Component (matching exact Salesforce SLDS reference)
@@ -484,6 +499,23 @@ function getDefaultColumnsForReport(repId, repName) {
   if (n.includes('failure') || repId === 'rep-36') {
     return ['typeOfFailure', 'complaintNo', 'productName', 'manufacturingLocation', 'stage'];
   }
+  if (n === 'capa reports' || n === 'capa - complaint report' || repId === 'rep-38') {
+    return [
+      'complaintNo',
+      'shortDescription',
+      'complaintTypeOfFailure',
+      'complaintStage',
+      'capaName',
+      'capaCategory',
+      'responsiblePerson',
+      'rcDescription',
+      'rcCategory',
+      'actionImplemented',
+      'effectivenessReview',
+      'capaClosed',
+      'd1ToD3WorkingDays',
+    ];
+  }
   if (n.includes('efficacy')) {
     return ['complaintNo', 'productName', 'category', 'batchNumber', 'stage', 'daysOpen'];
   }
@@ -545,6 +577,7 @@ function getDefaultGroupByForReport(repId, repName) {
   if (n.includes('product wise') || repId === 'rep-31') return ['productName'];
   if (n.includes('customer wise') || repId === 'rep-32') return ['distributor'];
   if (n.includes('failure') || repId === 'rep-36') return ['typeOfFailure'];
+  if (n === 'capa reports' || n === 'capa - complaint report' || repId === 'rep-38') return ['complaintNo'];
   if (n.includes('stage') || repId === 'rep-33') return ['stage'];
   return ['createdMonthYear'];
 }
@@ -954,6 +987,27 @@ const NARAYAN_RAO_REPORTS = [
     createdOn: '2/2/2024, 5:20 pm',
     subscribed: false,
     type: 'total-sla-report',
+  },
+  // 38. CAPA - Complaint Report
+  {
+    id: 'rep-38',
+    name: 'CAPA Reports',
+    description: 'CAPA - Complaint Report',
+    folder: 'Complaint Management Reports',
+    createdBy: 'Narayan Rao Vakamudi',
+    createdOn: '1/12/2026, 5:14 pm',
+    subscribed: false,
+    type: 'capa-complaint-report',
+    filters: {
+      showMe: 'all',
+      complaintDate: 'On or after 01-Apr-2026',
+      complaintDateType: 'this-year',
+      complaintDateOnOrAfter: '2026-04-01',
+      financialYear: 'all',
+      sbu: ['HHP', 'AHP-Avicare', 'AHP-Omnicare', 'AHP-Rumicare'],
+      stage: ['D1', 'D2', 'D3', 'D4', 'Closed'],
+      stageOperator: 'equals',
+    },
   },
 ];
 
@@ -1400,6 +1454,28 @@ export function ReportsPage() {
                   groupBy: ['stage'],
                 };
               }
+              if (p.id === 'rep-38' || (p.name && p.name.toLowerCase() === 'capa reports')) {
+                return {
+                  ...p,
+                  type: 'capa-complaint-report',
+                  columns: [
+                    'complaintNo',
+                    'shortDescription',
+                    'complaintTypeOfFailure',
+                    'complaintStage',
+                    'capaName',
+                    'capaCategory',
+                    'responsiblePerson',
+                    'rcDescription',
+                    'rcCategory',
+                    'actionImplemented',
+                    'effectivenessReview',
+                    'capaClosed',
+                    'd1ToD3WorkingDays',
+                  ],
+                  groupBy: ['complaintNo'],
+                };
+              }
               return p;
             });
           const existingIds = new Set(cleaned.map((p) => p.id));
@@ -1511,6 +1587,7 @@ export function ReportsPage() {
   const [sortField, setSortField] = useState('name');
   const [sortAsc, setSortAsc] = useState(true);
   const [dbComplaints, setDbComplaints] = useState([]);
+  const [dbCapaRows, setDbCapaRows] = useState([]);
   const [showChart, setShowChart] = useState(false);
 
   const [toggles, setToggles] = useState({
@@ -1521,7 +1598,7 @@ export function ReportsPage() {
   });
   const [tableSearch, setTableSearch] = useState('');
 
-  // Fetch real complaints from MongoDB on mount
+  // Fetch real complaints and live CAPA report rows from MongoDB on mount
   useEffect(() => {
     complaintApi
       .list({ limit: 100 })
@@ -1530,6 +1607,13 @@ export function ReportsPage() {
         if (items.length > 0) {
           setDbComplaints(items);
         }
+      })
+      .catch(() => {});
+    reportApi
+      .capaReport()
+      .then((res) => {
+        const items = Array.isArray(res) ? res : res?.items || res?.data || [];
+        setDbCapaRows(items);
       })
       .catch(() => {});
   }, []);
@@ -2581,6 +2665,50 @@ export function ReportsPage() {
     });
   }, [dbComplaints]);
 
+  // Map live CAPA records joined from MongoDB for CAPA Reports
+  const mappedCapaRows = useMemo(() => {
+    return dbCapaRows.map((r, i) => {
+      const createdDate = r.createdAt ? new Date(r.createdAt) : (r.complaintDate ? new Date(r.complaintDate) : new Date());
+      let sbuVal = r.sbu;
+      if (!sbuVal) {
+        const cNum = (r.complaintNo || '').toUpperCase();
+        if (cNum.startsWith('PET')) sbuVal = 'PET';
+        else if (cNum.startsWith('HHP')) sbuVal = 'HHP';
+        else if (cNum.startsWith('AHP')) sbuVal = 'AHP-Avicare';
+        else sbuVal = 'AHP-Avicare';
+      }
+      return {
+        id: r.id || r._id || `capa-${i}`,
+        complaintMongoId: r.complaintId || '',
+        complaintNo: r.complaintNo || '—',
+        shortDescription: r.shortDescription || '',
+        typeOfFailure: r.typeOfFailure || '',
+        complaintTypeOfFailure: r.typeOfFailure || '',
+        stage: r.stage || 'D1',
+        complaintStage: r.stage || 'D1',
+        status: r.status || '',
+        sbu: sbuVal,
+        capaName: r.capaName || '',
+        capaCategory: r.capaCategory || '',
+        responsiblePerson: r.responsiblePerson || '',
+        rcDescription: r.rcDescription || '',
+        rcCategory: r.rcCategory || '',
+        actionImplemented: r.actionImplemented || '',
+        effectivenessReview: r.effectivenessReview || '',
+        capaClosed: Boolean(r.capaClosed),
+        d1ToD3WorkingDays: Number(r.d1ToD3WorkingDays ?? 0),
+        createdDateRaw: r.createdAt || r.complaintDate,
+        financialYear: `FY ${createdDate.getFullYear()}`,
+        year: String(createdDate.getFullYear()),
+        createdById: r.createdById || '',
+        requestedBy: r.createdByName || '',
+        assignedFrpId: r.assignedFrpId || '',
+        assignedFrp: r.assignedFrp || '',
+        isClosed: (r.status || '').toUpperCase() === 'CLOSED' || r.stage === 'CLOSED',
+      };
+    });
+  }, [dbCapaRows]);
+
   // Compute effective report configuration (active saved vs runtime override from "Run")
   const currentViewReport = useMemo(() => {
     if (!activeReport) return null;
@@ -2674,6 +2802,28 @@ export function ReportsPage() {
       } else if (activeReport.id === 'rep-32' || repName.includes('customer wise')) {
         cols = ['distributor', 'complaintNo', 'ownerName', 'financialYear'];
         grp = ['distributor'];
+      } else if (
+        activeReport.id === 'rep-38' ||
+        activeReport.type === 'capa-complaint-report' ||
+        repName === 'capa reports' ||
+        repName === 'capa - complaint report'
+      ) {
+        cols = [
+          'complaintNo',
+          'shortDescription',
+          'complaintTypeOfFailure',
+          'complaintStage',
+          'capaName',
+          'capaCategory',
+          'responsiblePerson',
+          'rcDescription',
+          'rcCategory',
+          'actionImplemented',
+          'effectivenessReview',
+          'capaClosed',
+          'd1ToD3WorkingDays',
+        ];
+        grp = ['complaintNo'];
       }
     }
 
@@ -2698,11 +2848,18 @@ export function ReportsPage() {
     };
   }, [activeReport, runtimeOverrides]);
 
-  // Filtered complaints matching the current view report
+  // Filtered complaints or live CAPA rows matching the current view report
   const activeReportRows = useMemo(() => {
     if (!currentViewReport) return [];
-    return getCategoryFilteredComplaints(currentViewReport, mappedAllComplaints, user);
-  }, [currentViewReport, mappedAllComplaints, user]);
+    const repName = (currentViewReport.name || '').toLowerCase().trim();
+    const isCapaReport =
+      currentViewReport.id === 'rep-38' ||
+      currentViewReport.type === 'capa-complaint-report' ||
+      repName === 'capa reports' ||
+      repName === 'capa - complaint report';
+    const pool = isCapaReport ? mappedCapaRows : mappedAllComplaints;
+    return getCategoryFilteredComplaints(currentViewReport, pool, user);
+  }, [currentViewReport, mappedAllComplaints, mappedCapaRows, user]);
 
   // Group active report rows according to first groupBy field
   const groupedData = useMemo(() => {
@@ -2967,7 +3124,14 @@ export function ReportsPage() {
           activeCols
             .map((c) => {
               const val = r[c.id];
-              const text = typeof val === 'object' && val !== null ? val.statusText || val.duration || '' : String(val || '');
+              const text =
+                typeof val === 'object' && val !== null
+                  ? val.statusText || val.duration || ''
+                  : val === true
+                  ? 'True'
+                  : val === false
+                  ? 'False'
+                  : String(val ?? '');
               return `"${text.replace(/"/g, '""')}"`;
             })
             .join(',')
@@ -2993,7 +3157,14 @@ export function ReportsPage() {
         tableRows += '<tr>';
         activeCols.forEach((c) => {
           const val = r[c.id];
-          const text = typeof val === 'object' && val !== null ? val.statusText || val.duration || '' : String(val || '');
+          const text =
+            typeof val === 'object' && val !== null
+              ? val.statusText || val.duration || ''
+              : val === true
+              ? 'True'
+              : val === false
+              ? 'False'
+              : String(val ?? '');
           tableRows += `<td style="border: 1px solid #d2d2d2; padding: 6px;">${text}</td>`;
         });
         tableRows += '</tr>';
@@ -3032,11 +3203,12 @@ export function ReportsPage() {
   const renderCellContent = (row, colId) => {
     const val = row[colId];
     if (colId === 'complaintNo') {
-      const hasValidId = row.id && !String(row.id).startsWith('c-');
+      const targetId = row.complaintMongoId || row.id;
+      const hasValidId = targetId && !String(targetId).startsWith('c-') && !String(targetId).startsWith('capa-');
       if (hasValidId && val) {
         return (
           <Link
-            to={`/complaints/${row.id}`}
+            to={`/complaints/${targetId}`}
             onClick={(e) => e.stopPropagation()}
             className="text-[#0176d3] font-mono hover:underline cursor-pointer font-medium"
           >
@@ -3118,6 +3290,27 @@ export function ReportsPage() {
           {Number(val || 0).toLocaleString()}
         </span>
       );
+    }
+    if (colId === 'd1ToD3WorkingDays') {
+      return (
+        <span className="text-slate-800 text-xs font-normal tabular-nums">
+          {Number(val ?? 0).toLocaleString()}
+        </span>
+      );
+    }
+    if (colId === 'capaClosed') {
+      const isClosedBool = val === true || val === 'True' || val === 'true';
+      return (
+        <span className="text-slate-800 text-xs font-normal">
+          {isClosedBool ? 'True' : 'False'}
+        </span>
+      );
+    }
+    if (colId === 'capaName') {
+      return <span className="font-mono text-xs text-slate-800 whitespace-nowrap">{val || '—'}</span>;
+    }
+    if (colId === 'complaintStage') {
+      return <span className="text-slate-800 text-xs font-normal whitespace-nowrap">{val || '—'}</span>;
     }
     if (colId === 'stage') {
       const isBadgeReport =
@@ -3279,12 +3472,19 @@ export function ReportsPage() {
 
     // Compute preview data for builder
     const builderReportRef = {
+      id: builderDraft.id,
+      type: builderDraft.type,
       name: builderDraft.name,
       columns: builderDraft.columns,
       groupBy: builderDraft.groupBy,
       filters: builderDraft.filters,
     };
-    const previewComplaints = updatePreviewAuto ? getCategoryFilteredComplaints(builderReportRef, mappedAllComplaints, user) : [];
+    const isBuilderCapaReport =
+      builderDraft.id === 'rep-38' ||
+      builderDraft.type === 'capa-complaint-report' ||
+      (builderDraft.name || '').toLowerCase().trim() === 'capa reports';
+    const previewPool = isBuilderCapaReport ? mappedCapaRows : mappedAllComplaints;
+    const previewComplaints = updatePreviewAuto ? getCategoryFilteredComplaints(builderReportRef, previewPool, user) : [];
 
     const builderNested3LevelData = (() => {
       if (builderGroupFieldIds.length !== 3) return null;
@@ -3346,6 +3546,15 @@ export function ReportsPage() {
         Object.keys(map).forEach((k) => {
           if (!ordered[k]) ordered[k] = map[k];
         });
+        return ordered;
+      }
+      if (g1 === 'complaintNo') {
+        const ordered = {};
+        Object.keys(map)
+          .sort((a, b) => b.localeCompare(a, undefined, { numeric: true, sensitivity: 'base' }))
+          .forEach((k) => {
+            ordered[k] = map[k];
+          });
         return ordered;
       }
       return map;
@@ -4192,6 +4401,19 @@ export function ReportsPage() {
                                     </td>
                                   );
                                 }
+                                if (col.id === 'd1ToD3WorkingDays') {
+                                  const sum = groupRows.reduce((acc, r) => acc + (Number(r.d1ToD3WorkingDays) || 0), 0);
+                                  return (
+                                    <td
+                                      key={col.id}
+                                      className={`py-1.5 px-3 border-r border-slate-200 font-semibold text-slate-800 ${
+                                        idx === builderDetailCols.length - 1 ? 'border-r-0' : ''
+                                      }`}
+                                    >
+                                      {sum.toLocaleString()}
+                                    </td>
+                                  );
+                                }
                                 if (col.id === 'complaintOpenDuration') {
                                   const avg =
                                     groupRows.length > 0
@@ -4261,6 +4483,19 @@ export function ReportsPage() {
                       {builderDetailCols.map((col, idx) => {
                         if (col.id === 'totalDaysTaken') {
                           const grandSum = previewComplaints.reduce((acc, r) => acc + (Number(r.totalDaysTaken) || 0), 0);
+                          return (
+                            <td
+                              key={col.id}
+                              className={`py-2.5 px-3 border-r border-slate-300 font-bold text-slate-900 ${
+                                idx === builderDetailCols.length - 1 ? 'border-r-0' : ''
+                              }`}
+                            >
+                              {grandSum.toLocaleString()}
+                            </td>
+                          );
+                        }
+                        if (col.id === 'd1ToD3WorkingDays') {
+                          const grandSum = previewComplaints.reduce((acc, r) => acc + (Number(r.d1ToD3WorkingDays) || 0), 0);
                           return (
                             <td
                               key={col.id}
@@ -4368,7 +4603,15 @@ export function ReportsPage() {
         (r.contactPerson && r.contactPerson.toLowerCase().includes(q)) ||
         (r.distributor && r.distributor.toLowerCase().includes(q)) ||
         (r.requestedBy && r.requestedBy.toLowerCase().includes(q)) ||
-        (r.financialYear && r.financialYear.toLowerCase().includes(q))
+        (r.financialYear && r.financialYear.toLowerCase().includes(q)) ||
+        (r.shortDescription && r.shortDescription.toLowerCase().includes(q)) ||
+        (r.typeOfFailure && r.typeOfFailure.toLowerCase().includes(q)) ||
+        (r.capaName && r.capaName.toLowerCase().includes(q)) ||
+        (r.responsiblePerson && r.responsiblePerson.toLowerCase().includes(q)) ||
+        (r.rcDescription && r.rcDescription.toLowerCase().includes(q)) ||
+        (r.rcCategory && r.rcCategory.toLowerCase().includes(q)) ||
+        (r.actionImplemented && r.actionImplemented.toLowerCase().includes(q)) ||
+        (r.effectivenessReview && r.effectivenessReview.toLowerCase().includes(q))
       );
     });
 
@@ -4432,6 +4675,15 @@ export function ReportsPage() {
         Object.keys(map).forEach((k) => {
           if (!ordered[k]) ordered[k] = map[k];
         });
+        return ordered;
+      }
+      if (g1 === 'complaintNo') {
+        const ordered = {};
+        Object.keys(map)
+          .sort((a, b) => b.localeCompare(a, undefined, { numeric: true, sensitivity: 'base' }))
+          .forEach((k) => {
+            ordered[k] = map[k];
+          });
         return ordered;
       }
       return map;
@@ -4699,6 +4951,13 @@ export function ReportsPage() {
                       if (items.length > 0) setDbComplaints(items);
                     })
                     .catch(() => {});
+                  reportApi
+                    .capaReport()
+                    .then((res) => {
+                      const items = Array.isArray(res) ? res : res?.items || res?.data || [];
+                      setDbCapaRows(items);
+                    })
+                    .catch(() => {});
                 }}
                 className="p-1.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-600 shadow-2xs"
                 title="Refresh"
@@ -4853,6 +5112,18 @@ export function ReportsPage() {
                             displayRows.length
                         ).toLocaleString()
                       : 0}
+                  </span>
+                </div>
+              )}
+              {detailCols.some((c) => c.id === 'd1ToD3WorkingDays') && (
+                <div>
+                  <span className="text-[11px] font-normal text-slate-500 block">
+                    Sum of Complaint: D1 to D3 Working Days
+                  </span>
+                  <span className="text-[16px] font-bold text-slate-900 leading-tight">
+                    {displayRows
+                      .reduce((acc, r) => acc + (Number(r.d1ToD3WorkingDays) || 0), 0)
+                      .toLocaleString()}
                   </span>
                 </div>
               )}
@@ -5108,7 +5379,18 @@ export function ReportsPage() {
                                 <td className="py-2 px-3 border-r border-slate-200 text-slate-800 font-medium align-top whitespace-nowrap">
                                   {showGroup ? (
                                     <span>
-                                      {groupKey} <span className="text-slate-500 font-normal">({groupRows.length})</span>
+                                      {groupFieldIds[0] === 'complaintNo' && groupRows[0]?.complaintMongoId ? (
+                                        <Link
+                                          to={`/complaints/${groupRows[0].complaintMongoId}`}
+                                          onClick={(e) => e.stopPropagation()}
+                                          className="text-[#0176d3] font-mono hover:underline font-medium"
+                                        >
+                                          {groupKey}
+                                        </Link>
+                                      ) : (
+                                        groupKey
+                                      )}{' '}
+                                      <span className="text-slate-500 font-normal">({groupRows.length})</span>
                                     </span>
                                   ) : (
                                     ''
@@ -5137,6 +5419,19 @@ export function ReportsPage() {
                             {detailCols.map((col, idx) => {
                               if (col.id === 'totalDaysTaken') {
                                 const sum = groupRows.reduce((acc, r) => acc + (Number(r.totalDaysTaken) || 0), 0);
+                                return (
+                                  <td
+                                    key={col.id}
+                                    className={`py-1.5 px-3 border-r border-slate-200 font-semibold text-slate-800 ${
+                                      idx === detailCols.length - 1 ? 'border-r-0' : ''
+                                    }`}
+                                  >
+                                    {sum.toLocaleString()}
+                                  </td>
+                                );
+                              }
+                              if (col.id === 'd1ToD3WorkingDays') {
+                                const sum = groupRows.reduce((acc, r) => acc + (Number(r.d1ToD3WorkingDays) || 0), 0);
                                 return (
                                   <td
                                     key={col.id}
@@ -5219,6 +5514,19 @@ export function ReportsPage() {
                     {detailCols.map((col, idx) => {
                       if (col.id === 'totalDaysTaken') {
                         const grandSum = displayRows.reduce((acc, r) => acc + (Number(r.totalDaysTaken) || 0), 0);
+                        return (
+                          <td
+                            key={col.id}
+                            className={`py-2.5 px-3 border-r border-slate-300 font-bold text-slate-900 ${
+                              idx === detailCols.length - 1 ? 'border-r-0' : ''
+                            }`}
+                          >
+                            {grandSum.toLocaleString()}
+                          </td>
+                        );
+                      }
+                      if (col.id === 'd1ToD3WorkingDays') {
+                        const grandSum = displayRows.reduce((acc, r) => acc + (Number(r.d1ToD3WorkingDays) || 0), 0);
                         return (
                           <td
                             key={col.id}

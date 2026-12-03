@@ -1,4 +1,4 @@
-import { Complaint, RootCause, CapaRecord } from '../models/index.js';
+import { Complaint, RootCause, CapaRecord, RootCauseAnalysis } from '../models/index.js';
 import { STATUSES as S, STATUS_LABELS } from '../config/workflow.js';
 import { visibilityFilter } from './complaintService.js';
 
@@ -208,4 +208,122 @@ export async function complaintsCsv(query, user, permissions) {
   for (const c of rows) lines.push(COLUMNS.map(([, get]) => csvCell(get(c))).join(','));
   // BOM so Excel opens UTF-8 (₹, Hindi names) correctly.
   return `\uFEFF${lines.join('\r\n')}\r\n`;
+}
+
+/* ---------------- CAPA - Complaint Report ---------------- */
+
+/**
+ * Counts weekdays (Mon-Fri) strictly between start and end dates in O(1) time.
+ */
+function workingDaysBetween(start, end) {
+  if (!start || !end) return 0;
+  const s = new Date(start);
+  const e = new Date(end);
+  if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) return 0;
+  const startDay = new Date(s.getFullYear(), s.getMonth(), s.getDate());
+  const endDay = new Date(e.getFullYear(), e.getMonth(), e.getDate());
+  if (endDay <= startDay) return 0;
+
+  const totalDays = Math.round((endDay.getTime() - startDay.getTime()) / (24 * HOURS));
+  const fullWeeks = Math.floor(totalDays / 7);
+  const rem = totalDays % 7;
+  let working = fullWeeks * 5;
+  const startDow = startDay.getDay();
+  for (let i = 1; i <= rem; i++) {
+    const dow = (startDow + i) % 7;
+    if (dow !== 0 && dow !== 6) working += 1;
+  }
+  return working;
+}
+
+/**
+ * Live CAPA - Complaint Report joining CapaRecord -> Complaint, RootCause,
+ * RootCauseAnalysis, and responsible User within the caller's visibility scope.
+ */
+export async function capaReport(query, user, permissions) {
+  const scope = await visibilityFilter(user, permissions);
+  const complaintAnd = [scope];
+  if (query.sbu) complaintAnd.push({ sbu: query.sbu });
+  if (query.country) complaintAnd.push({ country: query.country });
+
+  const complaints = await Complaint.find({ $and: complaintAnd })
+    .select('complaintNumber shortDescription sbu stage status complaintDate createdAt closedAt createdBy frp acknowledgement d2 d4')
+    .populate('createdBy', 'name')
+    .populate('frp', 'name')
+    .lean();
+
+  if (complaints.length === 0) {
+    return { items: [], total: 0, sumD1ToD3WorkingDays: 0, calculatedAt: new Date() };
+  }
+
+  const complaintById = new Map(complaints.map((c) => [String(c._id), c]));
+  const complaintIds = complaints.map((c) => c._id);
+
+  const capaFilter = { complaint: { $in: complaintIds }, deletedAt: null };
+  if (query.from || query.to) {
+    capaFilter.createdAt = {
+      ...(query.from ? { $gte: query.from } : {}),
+      ...(query.to ? { $lte: query.to } : {}),
+    };
+  }
+
+  const [analyses, capas] = await Promise.all([
+    RootCauseAnalysis.find({ complaint: { $in: complaintIds } }).select('complaint status reviewedAt').lean(),
+    CapaRecord.find(capaFilter)
+      .populate('rootCause', 'category description')
+      .populate('responsiblePerson', 'name email')
+      .lean(),
+  ]);
+
+  const rcaByComplaintId = new Map(analyses.map((a) => [String(a.complaint), a]));
+  const now = new Date();
+
+  const items = capas
+    .map((capa) => {
+      const c = complaintById.get(String(capa.complaint));
+      if (!c) return null;
+      const rca = rcaByComplaintId.get(String(c._id));
+      const d1Start = c.complaintDate || c.createdAt;
+      const d3End =
+        (rca?.status === 'APPROVED' && rca.reviewedAt) ||
+        (['D4', 'CLOSED'].includes(c.stage) ? c.d4?.completedAt || c.closedAt : null) ||
+        now;
+      const d1ToD3WorkingDays = workingDaysBetween(d1Start, d3End);
+
+      return {
+        _id: String(capa._id),
+        id: String(capa._id),
+        complaintId: String(c._id),
+        complaintNo: c.complaintNumber || '',
+        shortDescription: c.shortDescription || '',
+        typeOfFailure: c.d2?.investigation?.typeOfFailure || '',
+        stage: c.stage || 'D1',
+        status: c.status || '',
+        sbu: c.sbu || '',
+        capaName: capa.capaNumber || '',
+        capaCategory: capa.category || '',
+        responsiblePerson: capa.responsiblePerson?.name || '',
+        rcDescription: capa.rcDescription || capa.rootCause?.description || '',
+        rcCategory: capa.rcCategory || capa.rootCause?.category || '',
+        actionImplemented: capa.actionImplemented || '',
+        effectivenessReview: capa.effectivenessReview || '',
+        capaClosed: Boolean(capa.isClosed),
+        d1ToD3WorkingDays,
+        createdAt: capa.createdAt || c.createdAt || c.complaintDate,
+        complaintDate: c.complaintDate || c.createdAt,
+        createdById: c.createdBy?._id ? String(c.createdBy._id) : '',
+        createdByName: c.createdBy?.name || '',
+        assignedFrpId: c.frp?._id ? String(c.frp._id) : '',
+        assignedFrp: c.frp?.name || '',
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => {
+      const cmp = b.complaintNo.localeCompare(a.complaintNo, undefined, { numeric: true, sensitivity: 'base' });
+      if (cmp !== 0) return cmp;
+      return a.capaName.localeCompare(b.capaName, undefined, { numeric: true, sensitivity: 'base' });
+    });
+
+  const sumD1ToD3WorkingDays = items.reduce((acc, r) => acc + (Number(r.d1ToD3WorkingDays) || 0), 0);
+  return { items, total: items.length, sumD1ToD3WorkingDays, calculatedAt: now };
 }
