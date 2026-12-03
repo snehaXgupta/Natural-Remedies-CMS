@@ -47,6 +47,7 @@ import {
 import { reportApi, complaintApi } from '../../api/endpoints.js';
 import { useAuth } from '../../auth/AuthContext.jsx';
 import { SearchableCombobox, filterAndSortOptions } from '../../components/SearchableCombobox.jsx';
+import { buildXlsxBlob, buildXlsHtmlBlob, formatCellText } from '../../utils/excelExport.js';
 
 // ============================================================================
 // MASTER AVAILABLE FIELDS (Exact Salesforce Lightning Schema)
@@ -3107,22 +3108,41 @@ export function ReportsPage() {
   const handleExecuteExport = () => {
     if (!exportModalReport) return;
     const report = exportModalReport;
-    const rows = activeReportRows.length > 0 ? activeReportRows : [];
+    const isCapaReport =
+      report.id === 'rep-38' ||
+      report.type === 'capa-complaint-report' ||
+      (report.name || '').toLowerCase().trim() === 'capa reports';
+    const activeColIds =
+      (activeReport?.id === report.id && currentViewReport?.columns) ||
+      report.columns ||
+      getDefaultColumnsForReport(report.id, report.name);
+    const activeCols = activeColIds.map((cid) => AVAILABLE_FIELDS.find((f) => f.id === cid) || { id: cid, label: cid });
+    const rows =
+      activeReport?.id === report.id && activeReportRows.length > 0
+        ? activeReportRows
+        : getCategoryFilteredComplaints(
+            {
+              ...report,
+              columns: activeColIds,
+              groupBy: report.groupBy ?? getDefaultGroupByForReport(report.id, report.name),
+              filters: report.filters || {},
+            },
+            isCapaReport ? mappedCapaRows : mappedAllComplaints,
+            user,
+          );
     const safeName = (report.name || 'Report').replace(/[^a-zA-Z0-9_-]/g, '_');
     const isFormatted = exportView === 'formatted';
     const ext = exportFormat === 'csv' ? 'csv' : exportFormat === 'xlsx' ? 'xlsx' : 'xls';
     const filename = `${safeName}_${isFormatted ? 'Formatted' : 'Details'}.${ext}`;
 
-    const activeColIds = currentViewReport?.columns || getDefaultColumnsForReport(report.id, report.name);
-    const activeCols = activeColIds.map((cid) => AVAILABLE_FIELDS.find((f) => f.id === cid) || { id: cid, label: cid });
-
+    let blob;
     if (exportFormat === 'csv') {
-      let csvContent = '';
+      let csvContent = '\uFEFF';
       if (isFormatted) {
         csvContent += `"Report: Complaints"\n`;
         csvContent += `"${(report.name || '').replace(/"/g, '""')}"\n`;
         csvContent += `"Total Records","${rows.length}"\n`;
-        csvContent += `"Folder","Complaint Management Reports"\n`;
+        csvContent += `"Folder","${(report.folder || 'Complaint Management Reports').replace(/"/g, '""')}"\n`;
         csvContent += `"Created By","${(report.createdBy || user?.name || 'User').replace(/"/g, '""')}"\n`;
         csvContent += `"Exported On","${new Date().toLocaleString('en-IN')}"\n\n`;
       }
@@ -3130,18 +3150,7 @@ export function ReportsPage() {
       csvContent += rows
         .map((r) =>
           activeCols
-            .map((c) => {
-              const val = r[c.id];
-              const text =
-                typeof val === 'object' && val !== null
-                  ? val.statusText || val.duration || ''
-                  : val === true
-                  ? 'True'
-                  : val === false
-                  ? 'False'
-                  : String(val ?? '');
-              return `"${text.replace(/"/g, '""')}"`;
-            })
+            .map((c) => `"${formatCellText(r[c.id]).replace(/"/g, '""')}"`)
             .join(',')
         )
         .join('\n');
@@ -3150,59 +3159,33 @@ export function ReportsPage() {
         csvContent += `\n"Grand Total (${rows.length} records)"\n`;
       }
 
-      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-    } else {
-      let tableRows = '';
-      rows.forEach((r) => {
-        tableRows += '<tr>';
-        activeCols.forEach((c) => {
-          const val = r[c.id];
-          const text =
-            typeof val === 'object' && val !== null
-              ? val.statusText || val.duration || ''
-              : val === true
-              ? 'True'
-              : val === false
-              ? 'False'
-              : String(val ?? '');
-          tableRows += `<td style="border: 1px solid #d2d2d2; padding: 6px;">${text}</td>`;
-        });
-        tableRows += '</tr>';
+      blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    } else if (exportFormat === 'xlsx') {
+      blob = buildXlsxBlob({
+        reportName: report.name,
+        folderName: report.folder || 'Complaint Management Reports',
+        createdBy: report.createdBy || user?.name || 'User',
+        isFormatted,
+        cols: activeCols,
+        rows,
       });
-
-      const excelContent = `
-        <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
-        <head><meta charset="utf-8"></head>
-        <body>
-          <h2>${report.name}</h2>
-          <p><strong>Total Records:</strong> ${rows.length}</p>
-          <table border="1" cellpadding="5" cellspacing="0">
-            <thead style="background-color: #f3f3f3;">
-              <tr>${activeCols.map((c) => `<th>${c.label}</th>`).join('')}</tr>
-            </thead>
-            <tbody>${tableRows}</tbody>
-          </table>
-        </body>
-        </html>
-      `;
-      const blob = new Blob([excelContent], { type: 'application/vnd.ms-excel;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+    } else {
+      blob = buildXlsHtmlBlob({
+        reportName: report.name,
+        isFormatted,
+        cols: activeCols,
+        rows,
+      });
     }
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
 
     setExportModalReport(null);
   };
