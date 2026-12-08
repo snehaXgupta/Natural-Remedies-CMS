@@ -49,6 +49,7 @@ const schema = z.object({
   RESEND_API_KEY: z.string().optional(),
   RESEND_FROM: z.string().optional(),
   BREVO_API_KEY: z.string().optional(),
+  BREVO_FROM: z.string().optional(),
 
   // Background sending. Failed emails are retried with increasing delays
   // until NOTIFY_MAX_ATTEMPTS, then marked failed for manual retry.

@@ -143,15 +143,28 @@ function resendDriver(apiKey) {
 function brevoDriver(apiKey) {
   const mapRecipients = (list) =>
     (Array.isArray(list) ? list : [list]).filter(Boolean).map((e) => ({ email: String(e).trim() }));
+  const isPlaceholder = (email) => /@(example\.(test|com)|test\.com|dummy\.com|localhost)$/i.test(String(email || '').trim());
+  const extractSender = (raw) => {
+    const str = String(raw || '').trim().replace(/^['"]|['"]$/g, '');
+    const m = str.match(/^\s*"?([^"<]+?)"?\s*<([^>]+)>\s*$/);
+    if (m) return { name: m[1].trim(), email: m[2].trim() };
+    if (str.includes('@')) return { name: 'VetAura Quality Assurance', email: str };
+    return { name: 'VetAura Quality Assurance', email: '' };
+  };
 
   return {
     name: 'brevo',
     async send(msg) {
       if (!apiKey) throw new Error('BREVO_API_KEY is not configured');
-      const fromMatch = String(env.MAIL_FROM || '').match(/^\s*"?([^"<]+?)"?\s*<([^>]+)>\s*$/);
-      const senderEmail = (fromMatch?.[2] || (env.MAIL_FROM?.includes('@') ? env.MAIL_FROM : '') || env.SMTP_USER || '').trim();
-      const senderName = (fromMatch?.[1] || 'VetAura Quality Assurance').trim();
-      if (!senderEmail) throw new Error('Sender email (MAIL_FROM or SMTP_USER) is not configured for Brevo');
+      const fromCandidates = [env.BREVO_FROM, env.MAIL_FROM, env.SMTP_USER]
+        .map(extractSender)
+        .filter((s) => s.email && !isPlaceholder(s.email));
+      const chosen = fromCandidates[0];
+      if (!chosen) {
+        throw new Error('Valid sender email is not configured (set MAIL_FROM or BREVO_FROM to a verified Brevo sender)');
+      }
+      const senderEmail = chosen.email;
+      const senderName = chosen.name || 'VetAura Quality Assurance';
 
       const payload = {
         sender: { name: senderName, email: senderEmail },
