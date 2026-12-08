@@ -101,6 +101,11 @@ export function EmailHistoryPanel({ complaintId, refreshKey }) {
                     </span>
                     <time className="shrink-0">{formatDateTime(m.sentAt || m.createdAt)}</time>
                   </div>
+                  {!isSuccess && m.lastError && (
+                    <p className="mt-1 truncate text-[10px] text-red-600" title={m.lastError}>
+                      {m.lastError}
+                    </p>
+                  )}
                 </div>
               </div>
             );

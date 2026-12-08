@@ -102,6 +102,18 @@ if (raw.MAIL_DRIVER === 'smtp' && !raw.SMTP_HOST) {
   process.exit(1);
 }
 
+if (raw.MAIL_DRIVER === 'brevo' && !raw.BREVO_API_KEY) {
+  // eslint-disable-next-line no-console
+  console.error('Invalid environment configuration:\n  - BREVO_API_KEY is required when MAIL_DRIVER=brevo');
+  process.exit(1);
+}
+
+if (raw.MAIL_DRIVER === 'resend' && !raw.RESEND_API_KEY) {
+  // eslint-disable-next-line no-console
+  console.error('Invalid environment configuration:\n  - RESEND_API_KEY is required when MAIL_DRIVER=resend');
+  process.exit(1);
+}
+
 if (raw.WHATSAPP_DRIVER === 'cloud') {
   const missing = ['WHATSAPP_VERIFY_TOKEN', 'WHATSAPP_APP_SECRET', 'WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID'].filter((k) => !raw[k]);
   if (missing.length) {

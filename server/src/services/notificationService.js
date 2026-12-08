@@ -238,6 +238,7 @@ export function startWorker() {
   if (timer) return;
   timer = setInterval(tick, env.NOTIFY_POLL_SECONDS * 1000);
   timer.unref();
+  setImmediate(tick);
   logger.info({ driver: mailer().name, everySeconds: env.NOTIFY_POLL_SECONDS }, 'Notification worker started');
 }
 

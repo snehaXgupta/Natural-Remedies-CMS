@@ -88,6 +88,7 @@ function resendDriver(apiKey) {
       const sendWithFrom = async (fromAddress) => {
         return fetch('https://api.resend.com/emails', {
           method: 'POST',
+          signal: AbortSignal.timeout(15_000),
           headers: {
             Authorization: `Bearer ${apiKey}`,
             'Content-Type': 'application/json',
@@ -95,6 +96,8 @@ function resendDriver(apiKey) {
           body: JSON.stringify({
             from: fromAddress,
             to: Array.isArray(msg.to) ? msg.to : [msg.to],
+            ...(msg.cc?.length ? { cc: Array.isArray(msg.cc) ? msg.cc : [msg.cc] } : {}),
+            ...(msg.bcc?.length ? { bcc: Array.isArray(msg.bcc) ? msg.bcc : [msg.bcc] } : {}),
             subject: msg.subject,
             html: msg.html,
             text: msg.text,
@@ -138,39 +141,57 @@ function resendDriver(apiKey) {
 
 /** HTTPS API Driver for Brevo (Sendinblue) */
 function brevoDriver(apiKey) {
+  const mapRecipients = (list) =>
+    (Array.isArray(list) ? list : [list]).filter(Boolean).map((e) => ({ email: String(e).trim() }));
+
   return {
     name: 'brevo',
     async send(msg) {
+      if (!apiKey) throw new Error('BREVO_API_KEY is not configured');
       const fromMatch = String(env.MAIL_FROM || '').match(/^\s*"?([^"<]+?)"?\s*<([^>]+)>\s*$/);
       const senderEmail = (fromMatch?.[2] || (env.MAIL_FROM?.includes('@') ? env.MAIL_FROM : '') || env.SMTP_USER || '').trim();
       const senderName = (fromMatch?.[1] || 'VetAura Quality Assurance').trim();
+      if (!senderEmail) throw new Error('Sender email (MAIL_FROM or SMTP_USER) is not configured for Brevo');
+
+      const payload = {
+        sender: { name: senderName, email: senderEmail },
+        replyTo: { name: senderName, email: senderEmail },
+        to: mapRecipients(msg.to),
+        subject: msg.subject,
+        htmlContent: msg.html,
+        textContent: msg.text,
+      };
+      if (msg.cc?.length) payload.cc = mapRecipients(msg.cc);
+      if (msg.bcc?.length) payload.bcc = mapRecipients(msg.bcc);
+      if (msg.attachments?.length) {
+        const encoded = msg.attachments
+          .filter((a) => a.content)
+          .map((a) => ({
+            name: a.filename,
+            content: Buffer.isBuffer(a.content) ? a.content.toString('base64') : String(a.content),
+          }));
+        if (encoded.length) payload.attachment = encoded;
+      }
+
       const res = await fetch('https://api.brevo.com/v3/smtp/email', {
         method: 'POST',
+        signal: AbortSignal.timeout(15_000),
         headers: {
           'api-key': apiKey,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          sender: { name: senderName, email: senderEmail },
-          replyTo: { name: senderName, email: senderEmail },
-          to: (Array.isArray(msg.to) ? msg.to : [msg.to]).map((e) => ({ email: e })),
-          subject: msg.subject,
-          htmlContent: msg.html,
-          textContent: msg.text,
-          ...(msg.attachments?.length
-            ? {
-                attachment: msg.attachments
-                  .filter((a) => a.content)
-                  .map((a) => ({
-                    name: a.filename,
-                    content: Buffer.isBuffer(a.content) ? a.content.toString('base64') : String(a.content),
-                  })),
-              }
-            : {}),
-        }),
+        body: JSON.stringify(payload),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || 'Brevo delivery failed');
+      const rawText = await res.text();
+      let data = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        data = {};
+      }
+      if (!res.ok) {
+        throw new Error(data.message || `Brevo delivery failed (HTTP ${res.status})${rawText && !data.message ? `: ${rawText.slice(0, 200)}` : ''}`);
+      }
       return { messageId: data.messageId };
     },
   };
