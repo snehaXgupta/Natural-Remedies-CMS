@@ -520,7 +520,7 @@ function SlaTab({ complaint: c }) {
 
 /* ---------------- Salesforce Right Organizer Sidebar ---------------- */
 
-function RightOrganizerSidebar({ complaint: c, detail, historyKey, onStartAcknowledge, onStartD2, onOpenReportModal }) {
+function RightOrganizerSidebar({ complaint: c, detail, activeTab, historyKey, onStartAcknowledge, onStartD2, onOpenReportModal }) {
   const isAck = Boolean(c.acknowledgement?.approvedAt);
   const [showFiles, setShowFiles] = useState(false);
   const [showAllHistory, setShowAllHistory] = useState(false);
@@ -695,14 +695,16 @@ function RightOrganizerSidebar({ complaint: c, detail, historyKey, onStartAcknow
         </div>
       </div>
 
-      {/* RPN Guide (Right below Complaint History, matching media_1793265264314_341ae616.png) */}
-      <RpnGuide
-        selectedSeverity={c.d2?.investigation?.severity?.score}
-        selectedProbability={c.d2?.investigation?.occurrences?.score}
-        selectedDetectability={c.d2?.investigation?.affectedQuantity?.score}
-        rpn={c.d2?.investigation?.rpn}
-        defaultOpen={false}
-      />
+      {/* RPN Guide — shown only on the D2 tab where RPN is configured */}
+      {activeTab === 'D2' && (
+        <RpnGuide
+          selectedSeverity={c.d2?.investigation?.severity?.score}
+          selectedProbability={c.d2?.investigation?.occurrences?.score}
+          selectedDetectability={c.d2?.investigation?.affectedQuantity?.score}
+          rpn={c.d2?.investigation?.rpn}
+          defaultOpen={false}
+        />
+      )}
 
       {/* 3. Email History Card */}
       <div className="rounded border border-slate-200 bg-white shadow-2xs overflow-hidden">
@@ -1318,6 +1320,7 @@ export function ComplaintDetailPage() {
             <RightOrganizerSidebar
               complaint={c}
               detail={detail}
+              activeTab={tab}
               historyKey={historyKey}
               onStartAcknowledge={() => setAcking(true)}
               onStartD2={handlers.startD2}
