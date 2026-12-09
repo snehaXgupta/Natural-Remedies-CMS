@@ -1487,26 +1487,60 @@ function CapaImplementationSection({ complaint, d3, onReload, onChanged, onStart
                       </span>
                     )}
                   </td>
-                  <td className="px-3 py-2.5 text-right space-x-1 whitespace-nowrap">
-                    {capa.forwardForReview && (
+                  <td className="px-3 py-2.5 text-right space-y-1.5 whitespace-nowrap">
+                    {capa.capaRequired === false ? (
+                      <span className="inline-block rounded bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">
+                        No CAPA required
+                      </span>
+                    ) : (
                       <>
-                        {/* FRP Tier */}
-                        {capa.frpImplementationApproval?.status === 'PENDING' && isFrp && (
-                          <Button size="sm" variant="secondary" onClick={() => { setDecisionModal({ capa, tier: 'FRP' }); setDecisionType('APPROVED'); setDecisionComments(''); }}>
-                            FRP Review
-                          </Button>
-                        )}
-                        {/* Handler Tier */}
-                        {capa.handlerImplementationApproval?.status === 'PENDING' && isHandler && (
-                          <Button size="sm" variant="secondary" onClick={() => { setDecisionModal({ capa, tier: 'HANDLER' }); setDecisionType('APPROVED'); setDecisionComments(''); }}>
-                            Handler Review
-                          </Button>
-                        )}
-                        {/* QA Tier */}
-                        {capa.qaImplementationApproval?.status === 'PENDING' && isQa && (
-                          <Button size="sm" variant="secondary" onClick={() => { setDecisionModal({ capa, tier: 'QA' }); setDecisionType('APPROVED'); setDecisionComments(''); }}>
-                            QA Approval
-                          </Button>
+                        <div className="flex flex-wrap items-center justify-end gap-1 text-[10px]">
+                          {[
+                            ['FRP', capa.frpImplementationApproval?.status],
+                            ['Handler', capa.handlerImplementationApproval?.status],
+                            ['QA', capa.qaImplementationApproval?.status],
+                          ].map(([lbl, st]) => {
+                            const s = (st || 'PENDING').toUpperCase();
+                            const cls =
+                              s === 'APPROVED'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : s === 'REJECTED'
+                                ? 'bg-red-50 text-red-700 border-red-200'
+                                : 'bg-amber-50 text-amber-700 border-amber-200';
+                            return (
+                              <span key={lbl} className={`rounded border px-1.5 py-0.5 font-semibold ${cls}`}>
+                                {lbl}: {s === 'APPROVED' ? '✓' : s === 'REJECTED' ? '✕' : 'Pending'}
+                              </span>
+                            );
+                          })}
+                        </div>
+                        {capa.forwardForReview && (
+                          <div className="flex items-center justify-end gap-1">
+                            {/* FRP Tier */}
+                            {(capa.frpImplementationApproval?.status || 'PENDING').toUpperCase() === 'PENDING' && isFrp && (
+                              <Button size="sm" variant="secondary" onClick={() => { setDecisionModal({ capa, tier: 'FRP' }); setDecisionType('APPROVED'); setDecisionComments(''); }}>
+                                FRP Review
+                              </Button>
+                            )}
+                            {/* Handler Tier (after FRP approves, or if QA already approved on older record) */}
+                            {(capa.handlerImplementationApproval?.status || 'PENDING').toUpperCase() === 'PENDING' &&
+                              isHandler &&
+                              ((capa.frpImplementationApproval?.status || '').toUpperCase() === 'APPROVED' ||
+                                (capa.qaImplementationApproval?.status || '').toUpperCase() === 'APPROVED') && (
+                              <Button size="sm" variant="secondary" onClick={() => { setDecisionModal({ capa, tier: 'HANDLER' }); setDecisionType('APPROVED'); setDecisionComments(''); }}>
+                                Handler Review
+                              </Button>
+                            )}
+                            {/* QA Tier (after FRP & Handler approve) */}
+                            {(capa.qaImplementationApproval?.status || 'PENDING').toUpperCase() === 'PENDING' &&
+                              isQa &&
+                              (capa.frpImplementationApproval?.status || '').toUpperCase() === 'APPROVED' &&
+                              (capa.handlerImplementationApproval?.status || '').toUpperCase() === 'APPROVED' && (
+                              <Button size="sm" variant="secondary" onClick={() => { setDecisionModal({ capa, tier: 'QA' }); setDecisionType('APPROVED'); setDecisionComments(''); }}>
+                                QA Approval
+                              </Button>
+                            )}
+                          </div>
                         )}
                       </>
                     )}
@@ -1527,6 +1561,16 @@ function CapaImplementationSection({ complaint, d3, onReload, onChanged, onStart
           )
         );
         if (!isAssignedRp || complaint.stage !== 'D3' || !onStartD4) return null;
+        const missingDetails = approvedCapas
+          .filter((c) => c.capaRequired !== false)
+          .map((c) => {
+            const missing = [];
+            if ((c.frpImplementationApproval?.status || '').toUpperCase() !== 'APPROVED') missing.push('FRP');
+            if ((c.handlerImplementationApproval?.status || '').toUpperCase() !== 'APPROVED') missing.push('Handler');
+            if ((c.qaImplementationApproval?.status || '').toUpperCase() !== 'APPROVED') missing.push('QA');
+            return missing.length ? `${c.capaNumber} (${missing.join(', ')})` : null;
+          })
+          .filter(Boolean);
         return (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded border border-slate-200 bg-slate-50 px-4 py-3">
             <div className="text-xs text-slate-700">
@@ -1538,6 +1582,11 @@ function CapaImplementationSection({ complaint, d3, onReload, onChanged, onStart
                 <span>
                   Complete <strong>Action Implemented</strong> and check <strong>Forward for Review</strong> above.{' '}
                   <strong>Proceed to D4</strong> unlocks once FRP, Complaint Handler, and QA Head approve.
+                  {missingDetails.length > 0 && (
+                    <span className="block mt-1 text-[11px] text-amber-700 font-medium">
+                      Still pending: {missingDetails.join(' · ')}
+                    </span>
+                  )}
                 </span>
               )}
             </div>
