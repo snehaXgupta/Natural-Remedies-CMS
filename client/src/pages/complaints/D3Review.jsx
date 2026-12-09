@@ -122,7 +122,7 @@ export function SubmitD3Modal({ open, complaint, resubmit, onClose, onDone, onPr
 
 /* ---------------- Status banner ---------------- */
 
-export function ReviewBanner({ complaint, review, latestRejection, onApprove, onReject, canReview, onStartD4 }) {
+export function ReviewBanner({ complaint, review, latestRejection, onApprove, onReject, canReview, isHandlerApproved = false, onStartD4 }) {
   if (!review || complaint.stage !== 'D3' && complaint.status !== 'D3_APPROVED') return null;
   const s = complaint.status;
   if (s === 'D3_PENDING_APPROVAL') {
@@ -168,6 +168,16 @@ export function ReviewBanner({ complaint, review, latestRejection, onApprove, on
     );
   }
   if (s === 'D3_APPROVED') {
+    if (!isHandlerApproved) {
+      return (
+        <div className="rounded border border-blue-200 bg-blue-50/70 p-3.5 shadow-2xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <p className="font-bold text-blue-900 text-xs sm:text-sm">FRP Manager approved{review.version > 1 ? ` (version ${review.version})` : ''} — awaiting Complaint Handler review</p>
+            <p className="text-xs text-slate-700 mt-0.5">Complaint Handler must approve (or reject for rework) the root causes and CAPAs in the Identified Root Cause table below.</p>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="rounded border border-emerald-300 bg-emerald-50/70 p-3.5 shadow-2xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>

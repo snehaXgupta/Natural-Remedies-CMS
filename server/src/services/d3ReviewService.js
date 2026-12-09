@@ -257,7 +257,13 @@ export async function submit(id, { reviewerId, remarks, idempotencyKey }, { user
     const version = analysis.submissionCount;
     await CapaRecord.updateMany(
       { complaint: updated._id, deletedAt: null },
-      { $set: { reviewStatus: 'SUBMITTED', approvalStatus: 'PENDING' } },
+      {
+        $set: {
+          reviewStatus: 'SUBMITTED',
+          approvalStatus: 'PENDING',
+          ...(action === 'resubmitD3' ? { 'frpManagerApproval.status': 'PENDING', 'handlerApproval.status': 'PENDING' } : {}),
+        },
+      },
       { session },
     );
 

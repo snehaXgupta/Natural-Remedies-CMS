@@ -98,7 +98,7 @@ function AnalysisHeader({ complaintId, d3, setData, canEdit }) {
 
 /* ---------------- Why-Why ---------------- */
 
-function WhyWhy({ complaintId, d3, setData, canEdit }) {
+function WhyWhy({ complaintId, d3, setData, canEdit, editTrigger = 0 }) {
   const a = d3.analysis;
   const buildInitial = () => {
     const list = [];
@@ -116,6 +116,12 @@ function WhyWhy({ complaintId, d3, setData, canEdit }) {
   const hasData = a.whyWhy?.some((w) => w.why || w.because);
   const [isEditing, setIsEditing] = useState(!hasData);
   const { run, errors } = useMutation(setData);
+
+  useEffect(() => {
+    if (editTrigger > 0 && canEdit) {
+      setIsEditing(true);
+    }
+  }, [editTrigger, canEdit]);
 
   useEffect(() => {
     setRows(buildInitial());
@@ -412,7 +418,7 @@ function CapaModal({ open, initial, people, onClose, onSave }) {
   );
 }
 
-function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, onSubmitForApproval }) {
+function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, onChanged, onSubmitForApproval }) {
   const { user } = useAuth();
 
   // FRP Manager role check
@@ -749,6 +755,7 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
         notify('Complaint Handler review saved. Responsible Person assigned & notified.');
       }
       setIsEditingTable(false);
+      onChanged?.();
       if (onReload) onReload();
     } catch (err) {
       notify(readError(err).message, 'bad');
@@ -1582,7 +1589,7 @@ function CapaImplementationSection({ complaint, d3, onReload }) {
 
 /* ---------------- Tab ---------------- */
 
-export function D3Tab({ complaint, review, refreshKey, onChanged, onApprove, onReject, onSubmitForApproval, onStartD4 }) {
+export function D3Tab({ complaint, review, refreshKey, editTrigger = 0, onChanged, onApprove, onReject, onSubmitForApproval, onStartD4 }) {
   const { user } = useAuth();
   const [latestRejection, setLatestRejection] = useState(null);
   const [activeStage, setActiveStage] = useState('--None--');
@@ -1680,6 +1687,17 @@ export function D3Tab({ complaint, review, refreshKey, onChanged, onApprove, onR
   }
   const { canEdit } = d3;
 
+  useEffect(() => {
+    if (editTrigger > 0 && !canEdit) {
+      notify(
+        complaint.status === 'D3_PENDING_APPROVAL'
+          ? 'The analysis is waiting for approval and cannot be edited.'
+          : 'Only the assigned First Responsible Person can edit D3 while it is in progress or returned for rework.',
+        'warn',
+      );
+    }
+  }, [editTrigger, canEdit, complaint.status]); // eslint-disable-line
+
   return (
     <div className="space-y-4">
       {/* Centered Title matching screenshot */}
@@ -1770,6 +1788,7 @@ export function D3Tab({ complaint, review, refreshKey, onChanged, onApprove, onR
         onApprove={onApprove}
         onReject={onReject}
         canReview={user?.roles?.includes('reviewer') || user?.roles?.includes('admin') || /narayan/i.test(user?.name || '')}
+        isHandlerApproved={isHandlerApproved}
         onStartD4={isQaImplApproved ? onStartD4 : null}
       />
       {!canEdit && (
@@ -1799,19 +1818,20 @@ export function D3Tab({ complaint, review, refreshKey, onChanged, onApprove, onR
           complaintId={complaint._id}
           analysis={d3.analysis}
           canEdit={canEdit}
+          editTrigger={editTrigger}
           onReload={load}
         />
       )}
 
       {/* Why-Why Stage Component */}
       {activeStage === 'Why-Why' && (
-        <WhyWhy complaintId={complaint._id} d3={d3} setData={setData} canEdit={canEdit} />
+        <WhyWhy complaintId={complaint._id} d3={d3} setData={setData} canEdit={canEdit} editTrigger={editTrigger} />
       )}
 
       {/* Root Causes & CAPA Stage Component - visible below Fishbone & Why-Why (PDF Page 10-14) */}
       {(activeStage === 'Fishbone' || activeStage === 'Why-Why') && (
         <>
-          <RootCauses complaintId={complaint._id} complaint={complaint} d3={d3} setData={setData} canEdit={canEdit} onReload={load} onSubmitForApproval={onSubmitForApproval} />
+          <RootCauses complaintId={complaint._id} complaint={complaint} d3={d3} setData={setData} canEdit={canEdit} onReload={load} onChanged={onChanged} onSubmitForApproval={onSubmitForApproval} />
           {/* V. CAPA Implementation - only visible after Complaint Handler has approved all CAPAs */}
           {isHandlerApproved && (
             <CapaImplementationSection complaint={complaint} d3={d3} onReload={load} />

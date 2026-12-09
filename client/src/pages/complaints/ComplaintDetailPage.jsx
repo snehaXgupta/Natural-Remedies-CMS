@@ -812,6 +812,7 @@ export function ComplaintDetailPage() {
   const [savingExt, setSavingExt] = useState(false);
   const [editD1Trigger, setEditD1Trigger] = useState(0);
   const [editD2Trigger, setEditD2Trigger] = useState(0);
+  const [editD3Trigger, setEditD3Trigger] = useState(0);
   const [assignFrpModalOpen, setAssignFrpModalOpen] = useState(false);
   const [sendingFrpMailTop, setSendingFrpMailTop] = useState(false);
   const [actionsDropdown, setActionsDropdown] = useState(false);
@@ -904,12 +905,23 @@ export function ComplaintDetailPage() {
 
   const handleEditAction = () => {
     if (tab === 'D1') {
+      if (!detail.can?.editD1) {
+        notify('D1 cannot be edited at this stage or by your role.', 'warn');
+        return;
+      }
       setEditD1Trigger((t) => t + 1);
     } else if (tab === 'D2') {
+      if (!detail.can?.editD2) {
+        notify('D2 cannot be edited at this stage or by your role.', 'warn');
+        return;
+      }
       setEditD2Trigger((t) => t + 1);
+    } else if (tab === 'D3') {
+      setEditD3Trigger((t) => t + 1);
     } else {
-      setParams({ tab: 'D1' }, { replace: true });
-      setEditD1Trigger((t) => t + 1);
+      const stageTab = ['D1', 'D2', 'D3', 'D4'].includes(c.stage) ? c.stage : 'D1';
+      setParams({ tab: stageTab }, { replace: true });
+      if (stageTab === 'D3') setEditD3Trigger((t) => t + 1);
     }
   };
 
@@ -1269,7 +1281,9 @@ export function ComplaintDetailPage() {
                   complaint={c}
                   review={detail.review}
                   refreshKey={historyKey}
+                  editTrigger={editD3Trigger}
                   onChanged={() => {
+                    load.reload();
                     setHistoryKey((k) => k + 1);
                     setTimeout(() => setHistoryKey((k) => k + 1), 2500);
                   }}

@@ -49,6 +49,7 @@ export function FishboneDiagram({
   complaintId,
   analysis,
   canEdit = true,
+  editTrigger = 0,
   onReload,
 }) {
   const notify = useToast();
@@ -71,6 +72,12 @@ export function FishboneDiagram({
 
   // If there's existing data, show the diagram first. If empty, show the input form!
   const [isEditing, setIsEditing] = useState(!hasExistingData);
+
+  useEffect(() => {
+    if (editTrigger > 0 && canEdit) {
+      setIsEditing(true);
+    }
+  }, [editTrigger, canEdit]);
 
   // Form State matching Screenshot 2
   const [rootCauseName, setRootCauseName] = useState(problem || '');

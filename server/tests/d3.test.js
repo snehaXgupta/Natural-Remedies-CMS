@@ -192,4 +192,67 @@ describe('who can change D3, and when', () => {
     const fresh = await readyForD3();
     expect((await fresh.agent.post(`/api/complaints/${fresh.complaint._id}/d3/causes`).send({ category: 'Machine', text: 'Too early' })).status).toBe(409);
   });
+
+  it('reopens Fishbone editing for FRP when Complaint Handler rejects after FRP Manager approval', async () => {
+    const { agent, url, complaint, frp } = await inD3();
+    const mgr = await makeUser({ roles: ['reviewer'], name: 'Narayan Mgr' });
+    const handler = await makeUser({ roles: ['quality_coordinator'], name: 'Pooja Handler' });
+    const mgrAgent = await signIn(mgr);
+    const handlerAgent = await signIn(handler);
+
+    await agent.patch(`${url}/analysis`).send({ methods: ['FISHBONE'], problemStatement: 'Seal issue' }).expect(200);
+    await agent.post(`${url}/causes`).send({ category: 'Machine', text: 'Loose belt' }).expect(200);
+    const rcRes = await agent.post(`${url}/root-causes`).send({
+      category: 'Machine',
+      description: 'Loose belt tension',
+      capa: {
+        capaRequired: true,
+        category: 'CA',
+        description: 'Tighten belt',
+        correctiveAction: 'Tighten belt',
+        responsiblePerson: frp._id,
+        targetDate: new Date(Date.now() + 86400000).toISOString(),
+      },
+    }).expect(200);
+    const capaId = rcRes.body.data.capas[0]._id;
+
+    // 1. FRP submits to FRP Manager
+    await agent.post(`${url}/submit`).send({ reviewerId: mgr._id }).expect(200);
+    expect((await Complaint.findById(complaint._id)).status).toBe('D3_PENDING_APPROVAL');
+
+    // 2. FRP Manager approves (table + banner -> D3_APPROVED)
+    await mgrAgent.post(`/api/complaints/${complaint._id}/capa/${capaId}/implementation-decision`).send({
+      tier: 'FRP_MANAGER',
+      decision: 'APPROVED',
+      comments: 'OK by manager',
+    }).expect(200);
+    await mgrAgent.post(`${url}/approve`).send({ remarks: 'Approved' }).expect(200);
+    expect((await Complaint.findById(complaint._id)).status).toBe('D3_APPROVED');
+
+    // 3. Complaint Handler rejects in D3 -> must reopen D3_REWORK & reset frpManagerApproval
+    await handlerAgent.post(`/api/complaints/${complaint._id}/capa/${capaId}/implementation-decision`).send({
+      tier: 'HANDLER_ROOT_CAUSE',
+      decision: 'REJECTED',
+      comments: 'Update fishbone causes',
+    }).expect(200);
+
+    const afterReject = await Complaint.findById(complaint._id).lean();
+    expect(afterReject.stage).toBe('D3');
+    expect(afterReject.status).toBe('D3_REWORK');
+
+    const d3After = (await agent.get(url).expect(200)).body.data;
+    expect(d3After.canEdit).toBe(true);
+    expect(d3After.capas[0].frpManagerApproval.status).toBe('PENDING');
+    expect(d3After.capas[0].handlerApproval.status).toBe('REJECTED');
+
+    // 4. FRP can edit Fishbone structure and resubmit
+    await agent.post(`${url}/causes`).send({ category: 'Method', text: 'Missing torque check' }).expect(200);
+    const reviews = (await agent.get(`${url}/reviews`).expect(200)).body.data;
+    expect(reviews[0]).toMatchObject({ kind: 'REJECTION', remarks: 'Update fishbone causes' });
+
+    await agent.post(`${url}/submit`).send({ reviewerId: mgr._id }).expect(200);
+    const afterResubmit = (await agent.get(url).expect(200)).body.data;
+    expect(afterResubmit.capas[0].frpManagerApproval.status).toBe('PENDING');
+    expect(afterResubmit.capas[0].handlerApproval.status).toBe('PENDING');
+  });
 });

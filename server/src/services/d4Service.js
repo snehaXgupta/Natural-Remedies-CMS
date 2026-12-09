@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { Complaint, CapaRecord, User, RootCause, RootCauseAnalysis, ComplaintAssignment } from '../models/index.js';
+import { Complaint, CapaRecord, User, RootCause, RootCauseAnalysis, ComplaintAssignment, ComplaintStageRecord } from '../models/index.js';
 import { STATUSES as S, STAGES } from '../config/workflow.js';
 import { AppError } from '../utils/AppError.js';
 import { findVisible, getDetail } from './complaintService.js';
@@ -303,15 +303,26 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
           }
         }
       }
-      if (complaint.stage === STAGES.D3 && [S.D3_PENDING_APPROVAL, S.D3_APPROVED, S.D3_IN_PROGRESS].includes(complaint.status)) {
+      if ([STAGES.D3, STAGES.D4].includes(complaint.stage) && complaint.status !== S.CLOSED) {
+        complaint.stage = STAGES.D3;
         complaint.status = S.D3_REWORK;
         complaint.lastActivityAt = now;
         await complaint.save();
       }
-      await RootCauseAnalysis.updateOne(
+      const rcaDoc = await RootCauseAnalysis.findOneAndUpdate(
         { complaint: complaint._id },
-        { $set: { status: 'REJECTED', reviewedAt: now, reviewedBy: user._id, rejectionComments: comments || 'Rejected by FRP Manager' } }
+        { $set: { status: 'REJECTED', reviewedAt: now, reviewedBy: user._id, rejectionComments: comments || 'Rejected by FRP Manager' } },
+        { returnDocument: 'after' }
       );
+      await ComplaintStageRecord.create({
+        complaint: complaint._id,
+        stage: 'D3',
+        kind: 'REJECTION',
+        actor: user._id,
+        at: now,
+        remarks: comments || 'Rejected by FRP Manager',
+        version: rcaDoc?.submissionCount || 1,
+      }).catch(() => {});
     }
     await capa.save();
     return capa;
@@ -414,15 +425,34 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
           }
         }
       }
-      if (complaint.stage === STAGES.D3 && [S.D3_PENDING_APPROVAL, S.D3_APPROVED, S.D3_IN_PROGRESS].includes(complaint.status)) {
+      if ([STAGES.D3, STAGES.D4].includes(complaint.stage) && complaint.status !== S.CLOSED) {
+        complaint.stage = STAGES.D3;
         complaint.status = S.D3_REWORK;
         complaint.lastActivityAt = now;
         await complaint.save();
       }
-      await RootCauseAnalysis.updateOne(
+      const rcaDoc = await RootCauseAnalysis.findOneAndUpdate(
         { complaint: complaint._id },
-        { $set: { status: 'REJECTED', reviewedAt: now, reviewedBy: user._id, rejectionComments: comments || 'Rejected by Complaint Handler' } }
+        { $set: { status: 'REJECTED', reviewedAt: now, reviewedBy: user._id, rejectionComments: comments || 'Rejected by Complaint Handler' } },
+        { returnDocument: 'after' }
       );
+      // Reset FRP Manager approval so revised Fishbone/CAPAs go through FRP Manager -> Handler again after FRP resubmits
+      await CapaRecord.updateMany(
+        { complaint: complaint._id, deletedAt: null, _id: { $ne: capa._id } },
+        { $set: { reviewStatus: 'NOT_SUBMITTED', approvalStatus: 'PENDING', 'frpManagerApproval.status': 'PENDING' } }
+      );
+      capa.reviewStatus = 'NOT_SUBMITTED';
+      capa.approvalStatus = 'REJECTED';
+      capa.frpManagerApproval = { status: 'PENDING', comments: '' };
+      await ComplaintStageRecord.create({
+        complaint: complaint._id,
+        stage: 'D3',
+        kind: 'REJECTION',
+        actor: user._id,
+        at: now,
+        remarks: comments || 'Rejected by Complaint Handler',
+        version: rcaDoc?.submissionCount || 1,
+      }).catch(() => {});
     }
     await capa.save();
     return capa;
