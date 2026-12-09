@@ -1,35 +1,73 @@
 # Single-server deployment: MongoDB (single-node replica set), API, web.
 #   cp server/.env.example server/.env   # fill in production values
 #   docker compose up -d --build
-# Put HTTPS in front of port 8080 (see docs/DEPLOYMENT.md).
+#   docker compose exec api npm run db:indexes
+#   docker compose exec api npm run seed
+# Put HTTPS in front of port 8080 (or set WEB_BIND=0.0.0.0:8080 if behind an external LB).
 services:
   mongo:
     image: mongo:7.0
-    command: ["--replSet", "rs0", "--bind_ip_all"]
+    env_file: ./server/.env
+    entrypoint:
+      - bash
+      - -c
+      - |
+        if [ ! -f /data/configdb/replica.key ]; then
+          head -c 512 /dev/urandom | base64 > /data/configdb/replica.key
+        fi
+        chmod 400 /data/configdb/replica.key
+        chown mongodb:mongodb /data/configdb/replica.key
+        exec docker-entrypoint.sh mongod "$$@"
+      - --
+    command: ["--replSet", "rs0", "--keyFile", "/data/configdb/replica.key", "--bind_ip_all"]
     restart: unless-stopped
+    networks:
+      - backend
     volumes:
       - mongo-data:/data/db
+      - mongo-config:/data/configdb
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     # Initialises the replica set on first start, then reports health.
     healthcheck:
       # Exits non-zero until the replica set has a primary, so the API waits.
-      test: ["CMD", "mongosh", "--quiet", "--eval", "try { rs.status() } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] }) } quit(db.hello().isWritablePrimary ? 0 : 1)"]
+      test:
+        - CMD-SHELL
+        - >-
+          mongosh --quiet
+          -u "$$MONGO_INITDB_ROOT_USERNAME"
+          -p "$$MONGO_INITDB_ROOT_PASSWORD"
+          --authenticationDatabase admin
+          --eval "try { rs.status() } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] }) } quit(db.hello().isWritablePrimary ? 0 : 1)"
       interval: 10s
       timeout: 10s
       retries: 12
       start_period: 20s
-    # Not published to the host: only the API can reach the database.
+    # No ports published and backend network is internal: only the API can reach MongoDB.
 
   api:
     build: ./server
+    init: true
+    stop_grace_period: 15s
     restart: unless-stopped
     env_file: ./server/.env
     environment:
       NODE_ENV: production
-      MONGODB_URI: mongodb://mongo:27017/sfa_cms?replicaSet=rs0
       STORAGE_DIR: /app/storage
       TRUST_PROXY: "true"
+    networks:
+      - backend
+      - frontend
     volumes:
       - attachments:/app/storage
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     depends_on:
       mongo:
         condition: service_healthy
@@ -38,10 +76,24 @@ services:
     build: ./client
     restart: unless-stopped
     ports:
-      - "127.0.0.1:8080:8080"   # HTTPS reverse proxy on the host forwards here
+      - "${WEB_BIND:-127.0.0.1:8080}:8080"   # HTTPS reverse proxy on the host forwards here
+    networks:
+      - frontend
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     depends_on:
-      - api
+      api:
+        condition: service_healthy
+
+networks:
+  backend:
+    internal: true
+  frontend:
 
 volumes:
   mongo-data:
+  mongo-config:
   attachments:

@@ -4,4 +4,10 @@ scripts
 storage
 mail-outbox
 .env
+.env.*
+!.env.example
 *.log
+test_full_flow.js
+vitest.config.js
+Dockerfile
+.dockerignore
