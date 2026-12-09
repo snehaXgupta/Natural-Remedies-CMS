@@ -1333,7 +1333,7 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
 
 /* ---------------- CAPA Implementation & Multi-Tier Approval (PDF Pages 14-19) ---------------- */
 
-function CapaImplementationSection({ complaint, d3, onReload }) {
+function CapaImplementationSection({ complaint, d3, onReload, onChanged, onStartD4, isQaImplApproved }) {
   const { user } = useAuth();
   const notify = useToast();
   const [editingId, setEditingId] = useState(null);
@@ -1364,6 +1364,7 @@ function CapaImplementationSection({ complaint, d3, onReload }) {
       });
       notify('CAPA implementation details updated.');
       setEditingId(null);
+      onChanged?.();
       onReload();
     } catch (err) {
       notify(readError(err).message, 'bad');
@@ -1382,6 +1383,7 @@ function CapaImplementationSection({ complaint, d3, onReload }) {
       });
       notify(`CAPA implementation ${decisionType.toLowerCase()} at ${decisionModal.tier} tier.`);
       setDecisionModal(null);
+      onChanged?.();
       onReload();
     } catch (err) {
       notify(readError(err).message, 'bad');
@@ -1455,7 +1457,7 @@ function CapaImplementationSection({ complaint, d3, onReload }) {
                         <span className={capa.actionImplemented ? 'text-slate-800' : 'text-slate-400 italic'}>
                           {capa.actionImplemented || 'Not entered yet'}
                         </span>
-                        {(isRp || isFrp || isHandler) && (
+                        {isRp && (
                           <button
                             type="button"
                             onClick={() => {
@@ -1463,7 +1465,7 @@ function CapaImplementationSection({ complaint, d3, onReload }) {
                               setActionText(capa.actionImplemented || '');
                               setForwardCheck(capa.forwardForReview || false);
                             }}
-                            className="text-blue-600 hover:text-blue-800 font-medium"
+                            className="text-blue-600 hover:text-blue-800 font-medium cursor-pointer"
                           >
                             Edit
                           </button>
@@ -1515,6 +1517,45 @@ function CapaImplementationSection({ complaint, d3, onReload }) {
           </tbody>
         </table>
       </div>
+
+      {/* Proceed to D4 Action Bar — visible ONLY to the assigned Responsible Person */}
+      {(() => {
+        const isAssignedRp = Boolean(
+          user &&
+          approvedCapas.some(
+            (c) => String(c.responsiblePerson?._id || c.responsiblePerson) === String(user._id)
+          )
+        );
+        if (!isAssignedRp || complaint.stage !== 'D3' || !onStartD4) return null;
+        return (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded border border-slate-200 bg-slate-50 px-4 py-3">
+            <div className="text-xs text-slate-700">
+              {isQaImplApproved ? (
+                <span className="font-semibold text-emerald-700">
+                  All CAPA implementations are approved. Ready to forward this complaint to D4 Effectiveness Review.
+                </span>
+              ) : (
+                <span>
+                  Complete <strong>Action Implemented</strong> and check <strong>Forward for Review</strong> above.{' '}
+                  <strong>Proceed to D4</strong> unlocks once FRP, Complaint Handler, and QA Head approve.
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              disabled={!isQaImplApproved}
+              onClick={onStartD4}
+              className={`rounded px-4 py-1.5 text-xs font-bold shadow-xs transition-colors flex items-center gap-1.5 ${
+                isQaImplApproved
+                  ? 'bg-[#0176d3] text-white hover:bg-[#015ba5] cursor-pointer'
+                  : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+              }`}
+            >
+              Proceed to D4 &rarr;
+            </button>
+          </div>
+        );
+      })()}
 
       {/* Approval History (3) Card (PDF Page 16 & 17) */}
       {capas.some((c) => c.approvalHistory?.length > 0) && (
@@ -1667,9 +1708,19 @@ export function D3Tab({ complaint, review, refreshKey, editTrigger = 0, onChange
     const required = allCapas.filter((c) => c.capaRequired !== false);
     if (!required.length) return isHandlerApproved;
     return required.every(
-      (c) => (c.qaImplementationApproval?.status || '').toUpperCase() === 'APPROVED'
+      (c) =>
+        (c.frpImplementationApproval?.status || '').toUpperCase() === 'APPROVED' &&
+        (c.handlerImplementationApproval?.status || '').toUpperCase() === 'APPROVED' &&
+        (c.qaImplementationApproval?.status || '').toUpperCase() === 'APPROVED'
     );
   }, [allCapas, isHandlerApproved]);
+
+  const isAnyAssignedRp = useMemo(() => {
+    if (!user) return false;
+    return allCapas.some(
+      (c) => c.responsiblePerson && String(c.responsiblePerson?._id || c.responsiblePerson) === String(user._id)
+    );
+  }, [allCapas, user]);
 
   useEffect(() => {
     if (editTrigger > 0 && d3?.analysis && !d3?.canEdit) {
@@ -1789,7 +1840,7 @@ export function D3Tab({ complaint, review, refreshKey, editTrigger = 0, onChange
         onReject={onReject}
         canReview={user?.roles?.includes('reviewer') || user?.roles?.includes('admin') || /narayan/i.test(user?.name || '')}
         isHandlerApproved={isHandlerApproved}
-        onStartD4={isQaImplApproved ? onStartD4 : null}
+        onStartD4={isQaImplApproved && isAnyAssignedRp ? onStartD4 : null}
       />
       {!canEdit && (
         <p className="flex items-center gap-1.5 text-xs text-slate-500"><Lock className="h-3.5 w-3.5" aria-hidden />
@@ -1834,7 +1885,14 @@ export function D3Tab({ complaint, review, refreshKey, editTrigger = 0, onChange
           <RootCauses complaintId={complaint._id} complaint={complaint} d3={d3} setData={setData} canEdit={canEdit} onReload={load} onChanged={onChanged} onSubmitForApproval={onSubmitForApproval} />
           {/* V. CAPA Implementation - only visible after Complaint Handler has approved all CAPAs */}
           {isHandlerApproved && (
-            <CapaImplementationSection complaint={complaint} d3={d3} onReload={load} />
+            <CapaImplementationSection
+              complaint={complaint}
+              d3={d3}
+              onReload={load}
+              onChanged={onChanged}
+              onStartD4={onStartD4}
+              isQaImplApproved={isQaImplApproved}
+            />
           )}
         </>
       )}

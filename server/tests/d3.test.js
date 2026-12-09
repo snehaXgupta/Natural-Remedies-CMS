@@ -255,4 +255,74 @@ describe('who can change D3, and when', () => {
     expect(afterResubmit.capas[0].frpManagerApproval.status).toBe('PENDING');
     expect(afterResubmit.capas[0].handlerApproval.status).toBe('PENDING');
   });
+
+  it('restricts Forward for Review and Proceed to D4 to the assigned Responsible Person after 3-tier approval', async () => {
+    const { agent, url, complaint } = await inD3();
+    const rp = await makeUser({ roles: ['employee'], name: 'Natraj RP' });
+    const mgr = await makeUser({ roles: ['reviewer'], name: 'Narayan QA' });
+    const handler = await makeUser({ roles: ['quality_coordinator'], name: 'Pooja Handler' });
+    const rpAgent = await signIn(rp);
+    const mgrAgent = await signIn(mgr);
+    const handlerAgent = await signIn(handler);
+
+    const rcRes = await agent.post(`${url}/root-causes`).send({
+      category: 'Machine',
+      description: 'Sensor drift',
+      capa: {
+        capaRequired: true,
+        category: 'CA',
+        description: 'Calibrate sensor',
+        correctiveAction: 'Calibrate sensor',
+        responsiblePerson: rp._id,
+        targetDate: new Date(Date.now() + 86400000).toISOString(),
+      },
+    }).expect(200);
+    const capaId = rcRes.body.data.capas[0]._id;
+
+    // Approve root cause by FRP Manager & Handler
+    await mgrAgent.post(`/api/complaints/${complaint._id}/capa/${capaId}/implementation-decision`).send({
+      tier: 'FRP_MANAGER',
+      decision: 'APPROVED',
+    }).expect(200);
+    await handlerAgent.post(`/api/complaints/${complaint._id}/capa/${capaId}/implementation-decision`).send({
+      tier: 'HANDLER_ROOT_CAUSE',
+      decision: 'APPROVED',
+    }).expect(200);
+
+    // Non-RP (FRP / Handler) cannot edit implementation or check Forward for Review
+    await agent.patch(`/api/complaints/${complaint._id}/capa/${capaId}/implementation`).send({
+      actionImplemented: 'Tried by FRP',
+      forwardForReview: true,
+    }).expect(403);
+    await handlerAgent.patch(`/api/complaints/${complaint._id}/capa/${capaId}/implementation`).send({
+      actionImplemented: 'Tried by Handler',
+      forwardForReview: true,
+    }).expect(403);
+
+    // Only RP can update implementation & Forward for Review
+    await rpAgent.patch(`/api/complaints/${complaint._id}/capa/${capaId}/implementation`).send({
+      actionImplemented: 'Sensor calibrated & verified',
+      forwardForReview: true,
+    }).expect(200);
+
+    // RP cannot Proceed to D4 before 3-tier approvals complete
+    await rpAgent.post(`/api/complaints/${complaint._id}/d4/start`).expect(409);
+
+    // 3-tier approvals: FRP -> Handler -> QA
+    await agent.post(`/api/complaints/${complaint._id}/capa/${capaId}/implementation-decision`).send({ tier: 'FRP', decision: 'APPROVED' }).expect(200);
+    await handlerAgent.post(`/api/complaints/${complaint._id}/capa/${capaId}/implementation-decision`).send({ tier: 'HANDLER', decision: 'APPROVED' }).expect(200);
+    await mgrAgent.post(`/api/complaints/${complaint._id}/capa/${capaId}/implementation-decision`).send({ tier: 'QA', decision: 'APPROVED' }).expect(200);
+
+    // Stays in D3 until RP clicks Proceed to D4
+    expect((await Complaint.findById(complaint._id)).stage).toBe('D3');
+
+    // Non-RP (FRP / Handler) cannot forward to D4
+    await agent.post(`/api/complaints/${complaint._id}/d4/start`).expect(403);
+
+    // Assigned RP forwards to D4 cleanly
+    await rpAgent.post(`/api/complaints/${complaint._id}/d4/start`).expect(200);
+    const moved = await Complaint.findById(complaint._id).lean();
+    expect(moved.stage).toBe('D4');
+    expect(moved.status).toBe('D4_IN_PROGRESS');
+  });
 });

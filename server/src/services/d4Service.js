@@ -80,6 +80,10 @@ export async function updateCapaImplementation(capaId, { actionImplemented, forw
   const capa = await CapaRecord.findById(capaId);
   if (!capa) throw AppError.notFound('CAPA record not found.');
   const complaint = await Complaint.findById(capa.complaint);
+  const isRp = Boolean(capa.responsiblePerson && String(capa.responsiblePerson) === String(user._id));
+  if (!isRp) {
+    throw AppError.forbidden('Only the assigned Responsible Person can edit CAPA implementation and forward it for review.');
+  }
 
   capa.actionImplemented = actionImplemented;
   capa.forwardForReview = Boolean(forwardForReview);
@@ -605,18 +609,21 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
 
   await capa.save();
 
-  // If approved at QA, check if all CAPAs are approved -> Move to D4 Stage
+  // If approved at QA, notify Responsible Persons that they can now Proceed to D4 (no auto-advance)
   if (normalizedTier === 'QA' && isApproved) {
-    const allCapas = await CapaRecord.find({ complaint: complaint._id, deletedAt: null });
-    const allApproved = allCapas.every((c) => c.qaImplementationApproval?.status === 'APPROVED');
-    if (complaint.stage !== STAGES.D4 && complaint.stage !== STAGES.CLOSED && allApproved && allCapas.length > 0) {
-      complaint.stage = STAGES.D4;
-      complaint.status = S.D4_IN_PROGRESS;
-      complaint.lastActivityAt = new Date();
-      await complaint.save();
-
-      // Dispatch D4 Mails and In-App Notifications per SOP Step 32
-      await dispatchMovedToD4Notifications(complaint);
+    const allCapas = await CapaRecord.find({ complaint: complaint._id, deletedAt: null, capaRequired: { $ne: false } }).lean();
+    const allApproved = allCapas.length > 0 && allCapas.every((c) => c.qaImplementationApproval?.status === 'APPROVED');
+    if (complaint.stage === STAGES.D3 && allApproved) {
+      const rpIds = Array.from(new Set(allCapas.map((c) => c.responsiblePerson).filter(Boolean).map(String)));
+      for (const rpId of rpIds) {
+        await inApp.createNotification({
+          recipient: rpId,
+          complaint: complaint._id,
+          title: 'CAPA Approved — Ready to Proceed to D4',
+          message: `All CAPA implementation approvals are complete for ${complaint.complaintNumber}. You can now click "Proceed to D4".`,
+          link: `/complaints/${complaint._id}?tab=D3`,
+        }).catch(() => {});
+      }
     }
   }
 
@@ -910,7 +917,22 @@ export async function startD4(complaintId, { user, permissions }) {
       deletedAt: null,
       capaRequired: { $ne: false },
     }).lean();
-    if (!capas.length || capas.some((c) => c.qaImplementationApproval?.status !== 'APPROVED')) {
+    const isAssignedRp = capas.some(
+      (c) => c.responsiblePerson && String(c.responsiblePerson) === String(user._id)
+    );
+    const isAdmin = user?.roles?.includes('admin') || permissions?.has('users.manage');
+    if (!isAssignedRp && !isAdmin) {
+      throw AppError.forbidden('Only the assigned Responsible Person can forward the complaint to D4.');
+    }
+    if (
+      !capas.length ||
+      capas.some(
+        (c) =>
+          c.frpImplementationApproval?.status !== 'APPROVED' ||
+          c.handlerImplementationApproval?.status !== 'APPROVED' ||
+          c.qaImplementationApproval?.status !== 'APPROVED'
+      )
+    ) {
       throw AppError.conflict(
         'Cannot proceed to D4 until all CAPA implementations are approved by FRP, Complaint Handler, and QA Head.'
       );
