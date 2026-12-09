@@ -1671,6 +1671,17 @@ export function D3Tab({ complaint, review, refreshKey, editTrigger = 0, onChange
     );
   }, [allCapas, isHandlerApproved]);
 
+  useEffect(() => {
+    if (editTrigger > 0 && d3?.analysis && !d3?.canEdit) {
+      notify(
+        complaint.status === 'D3_PENDING_APPROVAL'
+          ? 'The analysis is waiting for approval and cannot be edited.'
+          : 'Only the assigned First Responsible Person can edit D3 while it is in progress or returned for rework.',
+        'warn',
+      );
+    }
+  }, [editTrigger, d3?.analysis, d3?.canEdit, complaint.status]); // eslint-disable-line
+
   if (state.loading) return <Loading label="Loading analysis" />;
   if (state.error) return <ErrorState message={state.error} onRetry={load} />;
   if (!d3?.analysis) {
@@ -1686,17 +1697,6 @@ export function D3Tab({ complaint, review, refreshKey, editTrigger = 0, onChange
     return <p className="text-ink-muted">{complaint.status === 'D2_COMPLETED' ? 'D2 is complete. The First Responsible Person starts the analysis from the next-step panel.' : 'The root cause analysis opens after D2 is completed.'}</p>;
   }
   const { canEdit } = d3;
-
-  useEffect(() => {
-    if (editTrigger > 0 && !canEdit) {
-      notify(
-        complaint.status === 'D3_PENDING_APPROVAL'
-          ? 'The analysis is waiting for approval and cannot be edited.'
-          : 'Only the assigned First Responsible Person can edit D3 while it is in progress or returned for rework.',
-        'warn',
-      );
-    }
-  }, [editTrigger, canEdit, complaint.status]); // eslint-disable-line
 
   return (
     <div className="space-y-4">
