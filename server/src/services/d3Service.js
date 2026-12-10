@@ -248,7 +248,7 @@ export async function addRootCause(id, { category, description, sourceCause, cap
   const rc = await RootCause.create({ complaint: complaint._id, analysis: analysis._id, category, description, sourceCause, createdBy: user._id });
   if (capaData) {
     const capaNumber = await nextCapaNumber(complaint.complaintNumber);
-    await CapaRecord.create({ ...capaData, capaNumber, complaint: complaint._id, rootCause: rc._id, createdBy: user._id });
+    await CapaRecord.create({ ...capaData, capaNumber, complaint: complaint._id, rootCause: rc._id, rcCategory: rc.category, rcDescription: rc.description, createdBy: user._id });
   }
   await touch(complaint._id);
   await record(user, context, complaint, 'complaint.d3.rootcause.add', `Recorded root cause (${category}): ${description}`, { after: { category, description } });
@@ -263,6 +263,10 @@ export async function updateRootCause(id, rootCauseId, input, { user, permission
   for (const k of ['category', 'description']) if (input[k] !== undefined) rc[k] = input[k];
   rc.updatedBy = user._id;
   await rc.save();
+  await CapaRecord.updateMany(
+    { rootCause: rc._id, deletedAt: null },
+    { $set: { rcCategory: rc.category, rcDescription: rc.description, updatedBy: user._id } },
+  );
   await touch(complaint._id);
   await record(user, context, complaint, 'complaint.d3.rootcause.update', `Edited root cause: ${rc.description}`, audit.diff(before, { category: rc.category, description: rc.description }));
   return getD3(id, user, permissions);
@@ -278,6 +282,10 @@ export async function deleteRootCause(id, rootCauseId, { user, permissions, cont
   rc.deletedAt = now;
   rc.updatedBy = user._id;
   await rc.save();
+  await CapaRecord.updateMany(
+    { rootCause: rc._id, deletedAt: null },
+    { $set: { rcCategory: rc.category, rcDescription: rc.description, updatedBy: user._id } },
+  );
   await touch(complaint._id);
   await record(user, context, complaint, 'complaint.d3.rootcause.remove', `Removed root cause: ${rc.description}${capas.modifiedCount ? ` and its ${capas.modifiedCount} CAPA record${capas.modifiedCount > 1 ? 's' : ''}` : ''}`, { before: { category: rc.category, description: rc.description } });
   return getD3(id, user, permissions);
@@ -325,7 +333,7 @@ export async function addCapa(id, rootCauseId, input, { user, permissions, conte
   if (!data.capaRequired) data.actionStatus = 'NOT_REQUIRED';
   await checkCapa(data, { isNew: true });
   const capaNumber = await nextCapaNumber(complaint.complaintNumber);
-  await CapaRecord.create({ ...data, capaNumber, complaint: complaint._id, rootCause: rc._id, createdBy: user._id });
+  await CapaRecord.create({ ...data, capaNumber, complaint: complaint._id, rootCause: rc._id, rcCategory: rc.category, rcDescription: rc.description, createdBy: user._id });
   await touch(complaint._id);
   await record(user, context, complaint, 'complaint.d3.capa.add', `Created ${capaNumber}${data.capaRequired ? '' : ' (CAPA not required)'}`, { after: { capaNumber, ...data } });
   return getD3(id, user, permissions);

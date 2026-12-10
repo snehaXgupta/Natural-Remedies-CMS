@@ -55,6 +55,120 @@ async function findComplaintHandlers(complaint) {
   ).lean();
 }
 
+async function findQualityHeads() {
+  return User.find(
+    { roles: 'quality_head', isActive: true },
+    { _id: 1, email: 1, name: 1 },
+  ).lean();
+}
+
+/** Backfill rcCategory / rcDescription from RootCause when missing on older CAPAs. */
+async function ensureCapaRootCause(capa) {
+  if (!capa) return null;
+  if ((!capa.rcCategory || !capa.rcDescription) && capa.rootCause) {
+    const rc = await RootCause.findById(capa.rootCause, { category: 1, description: 1 }).lean();
+    if (rc) {
+      if (!capa.rcCategory && rc.category) capa.rcCategory = rc.category;
+      if (!capa.rcDescription && rc.description) capa.rcDescription = rc.description;
+      return rc;
+    }
+  }
+  return capa.rcCategory || capa.rcDescription
+    ? { category: capa.rcCategory, description: capa.rcDescription }
+    : null;
+}
+
+function isQualityHeadOrHandlerOrAdmin(complaint, user, permissions) {
+  if (!user) return false;
+  if (user.roles?.some((r) => ['admin', 'quality_head', 'quality_coordinator'].includes(r))) return true;
+  if (permissions?.has('users.manage')) return true;
+  const coordId = complaint?.coordinator?._id || complaint?.coordinator;
+  return Boolean(coordId && String(coordId) === String(user._id));
+}
+
+async function dispatchClosureNotifications(complaint, { includeTimestampInDedupe = false } = {}) {
+  const tsSuffix = includeTimestampInDedupe ? `:${Date.now()}` : '';
+  if (complaint.requester?.email) {
+    await notifications.enqueue({
+      type: 'CLOSURE',
+      complaint: complaint._id,
+      recipient: complaint.requester.email,
+      dedupeKey: `CLOSURE_REQUESTER:${complaint._id}${tsSuffix}`,
+      message: complaintSuccessfullyClosed(complaint, {
+        recipientName: complaint.requester.name,
+        isHandler: false,
+      }),
+    });
+  }
+
+  let closureAttachments;
+  try {
+    const closurePdfBuf = await generateComplaintPdfBuffer(complaint);
+    if (closurePdfBuf) {
+      closureAttachments = [{
+        filename: `customerComplaintReport-${complaint.complaintNumber}.pdf`,
+        content: closurePdfBuf,
+        contentType: 'application/pdf',
+      }];
+    }
+  } catch (pdfErr) {
+    console.error('PDF buffer generation failed for closure notice:', pdfErr);
+  }
+
+  const [handlers, qualityHeads] = await Promise.all([
+    findComplaintHandlers(complaint),
+    findQualityHeads(),
+  ]);
+  const sentPdfEmails = new Set();
+
+  for (const h of handlers) {
+    if (h.email) {
+      sentPdfEmails.add(h.email.toLowerCase());
+      await notifications.enqueue({
+        type: 'CLOSURE',
+        complaint: complaint._id,
+        recipient: h.email,
+        recipientUser: h._id,
+        attachments: closureAttachments,
+        dedupeKey: `CLOSURE_HANDLER:${complaint._id}:${h.email}${tsSuffix}`,
+        message: complaintSuccessfullyClosed(complaint, { recipientName: h.name, isHandler: true }),
+      });
+    }
+    await inApp.createNotification({
+      recipient: h._id,
+      complaint: complaint._id,
+      title: 'Complaint Successfully Closed',
+      message: `All CAPAs are closed. Complaint ${complaint.complaintNumber} has moved to Closed stage.`,
+      link: `/complaints/${complaint._id}?tab=D4`,
+    });
+  }
+
+  for (const qh of qualityHeads) {
+    await inApp.createNotification({
+      recipient: qh._id,
+      complaint: complaint._id,
+      title: 'Complaint Successfully Closed',
+      message: `All CAPAs are closed. Complaint ${complaint.complaintNumber} has moved to Closed stage.`,
+      link: `/complaints/${complaint._id}?tab=D4`,
+    });
+    const emailLower = qh.email?.toLowerCase();
+    if (qh.email && !sentPdfEmails.has(emailLower)) {
+      sentPdfEmails.add(emailLower);
+      await notifications.enqueue({
+        type: 'CLOSURE',
+        complaint: complaint._id,
+        recipient: qh.email,
+        recipientUser: qh._id,
+        attachments: closureAttachments,
+        dedupeKey: `CLOSURE_QH:${complaint._id}:${qh.email}${tsSuffix}`,
+        message: complaintSuccessfullyClosed(complaint, { recipientName: qh.name, isQualityHead: true }),
+      });
+    }
+  }
+
+  notifications.nudge();
+}
+
 /**
  * Automatically resolve the Complaint Handler's Manager from database mapping.
  */
@@ -111,6 +225,7 @@ export async function updateCapaImplementation(capaId, { actionImplemented, forw
   if (!isRp) {
     throw AppError.forbidden('Only the assigned Responsible Person can edit CAPA implementation and forward it for review.');
   }
+  await ensureCapaRootCause(capa);
 
   capa.actionImplemented = actionImplemented;
   capa.forwardForReview = Boolean(forwardForReview);
@@ -205,6 +320,7 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
   const capa = await CapaRecord.findById(capaId);
   if (!capa) throw AppError.notFound('CAPA record not found.');
   const complaint = await Complaint.findById(capa.complaint);
+  const rootCauseDoc = await ensureCapaRootCause(capa);
   const now = new Date();
   const isApproved = String(decision || '').toUpperCase() === 'APPROVED';
   const isRejected = String(decision || '').toUpperCase() === 'REJECTED';
@@ -290,6 +406,42 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
           }
         }
       }
+
+      // Notify Quality Head(s) that FRP Manager approved Root Causes
+      const qualityHeads = await findQualityHeads();
+      const sentRcEmails = new Set([
+        ...handlers.map((h) => h.email?.toLowerCase()).filter(Boolean),
+      ]);
+      if (complaint.frp) {
+        const frpForEmail = await User.findById(complaint.frp, { email: 1 }).lean();
+        if (frpForEmail?.email) sentRcEmails.add(frpForEmail.email.toLowerCase());
+      }
+      for (const qh of qualityHeads) {
+        await inApp.createNotification({
+          recipient: qh._id,
+          complaint: complaint._id,
+          title: 'All Root Causes Approved by FRP Manager',
+          message: `FRP Manager (${user.name}) approved root causes for complaint ${complaint.complaintNumber}. ${primaryHandlerName} (Complaint Handler) will review next.`,
+          link: `/complaints/${complaint._id}?tab=D3`,
+        });
+        if (qh.email && !sentRcEmails.has(qh.email.toLowerCase())) {
+          await notifications.enqueue({
+            type: 'ROOT_CAUSES_APPROVED',
+            complaint: complaint._id,
+            recipient: qh.email,
+            recipientUser: qh._id,
+            dedupeKey: `RC_APPROVED_QH:${capa._id}:${qh.email}:${Date.now()}`,
+            message: rootCausesApprovedNotice(complaint, {
+              recipientName: qh.name,
+              managerName: user.name,
+              handlerName: primaryHandlerName,
+              isQualityHead: true,
+              count: 1,
+              rootCauses: [capa],
+            }),
+          });
+        }
+      }
       // Keep complaint status in sync when FRP Manager approves via the table
       const allCapas = await CapaRecord.find({ complaint: complaint._id, deletedAt: null }).lean();
       const allFrpDone = allCapas.length > 0 && allCapas.every((c) =>
@@ -324,7 +476,7 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
               recipient: frpUser.email,
               recipientUser: frpUser._id,
               dedupeKey: `RC_REJECTED_FRPMGR:${capa._id}:${Date.now()}`,
-              message: d3CapaRejected(complaint, capa, null, {
+              message: d3CapaRejected(complaint, capa, rootCauseDoc, {
                 recipientName: frpUser.name,
                 rejectedBy: user.name,
                 stageLabel: 'FRP Manager',
@@ -446,7 +598,7 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
               recipient: frpUser.email,
               recipientUser: frpUser._id,
               dedupeKey: `RC_REJECTED_HANDLER:${capa._id}:${Date.now()}`,
-              message: d3CapaRejected(complaint, capa, null, {
+              message: d3CapaRejected(complaint, capa, rootCauseDoc, {
                 recipientName: frpUser.name,
                 rejectedBy: user.name,
                 stageLabel: 'Complaint Handler',
@@ -603,10 +755,14 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
   return capa;
 }
 
-export async function assignErp(capaId, { erpId, scheduleType, scheduleTimeline, scheduleFrequency }, { user, context }) {
+export async function assignErp(capaId, { erpId, scheduleType, scheduleTimeline, scheduleFrequency }, { user, permissions, context }) {
   const capa = await CapaRecord.findById(capaId);
   if (!capa) throw AppError.notFound('CAPA record not found.');
   const complaint = await Complaint.findById(capa.complaint);
+  if (!isQualityHeadOrHandlerOrAdmin(complaint, user, permissions)) {
+    throw AppError.forbidden('Only the Quality Head, Complaint Handler, or Admin can assign the Effectiveness Responsible Person (ERP).');
+  }
+  await ensureCapaRootCause(capa);
 
   capa.erp = erpId;
   capa.scheduleType = scheduleType;
@@ -666,10 +822,15 @@ export async function assignErp(capaId, { erpId, scheduleType, scheduleTimeline,
   return capa;
 }
 
-export async function closeCapa(capaId, { effectivenessReview, isClosed }, { user }) {
+export async function closeCapa(capaId, { effectivenessReview, isClosed }, { user, permissions }) {
   const capa = await CapaRecord.findById(capaId);
   if (!capa) throw AppError.notFound('CAPA record not found.');
   const complaint = await Complaint.findById(capa.complaint);
+  const isAssignedErp = Boolean(capa.erp && String(capa.erp) === String(user._id));
+  if (!isAssignedErp && !isQualityHeadOrHandlerOrAdmin(complaint, user, permissions)) {
+    throw AppError.forbidden('Only the assigned Effectiveness Responsible Person (ERP), Quality Head, or Admin can review and close this CAPA.');
+  }
+  await ensureCapaRootCause(capa);
 
   capa.effectivenessReview = effectivenessReview;
   const wasAlreadyClosed = Boolean(capa.isClosed);
@@ -723,45 +884,7 @@ export async function closeCapa(capaId, { effectivenessReview, isClosed }, { use
     complaint.set('d4.completedBy', user._id);
     complaint.set('d4.completedAt', new Date());
     await complaint.save();
-
-    // 2 emails:
-    // 1. Requester: gets confirmation email WITHOUT report attachment
-    if (complaint.requester?.email) {
-      await notifications.enqueue({
-        type: 'CLOSURE',
-        complaint: complaint._id,
-        recipient: complaint.requester.email,
-        dedupeKey: `CLOSURE_REQUESTER:${complaint._id}`,
-        message: complaintSuccessfullyClosed(complaint, { recipientName: complaint.requester.name, isHandler: false }),
-      });
-    }
-
-    // 2. Complaint Handler: gets closure email WITH official SOP PDF report attachment
-    const handlers = await findComplaintHandlers(complaint);
-    const closurePdfBuf = await generateComplaintPdfBuffer(complaint);
-    const closureAttachments = closurePdfBuf
-      ? [{ filename: `customerComplaintReport-${complaint.complaintNumber}.pdf`, content: closurePdfBuf, contentType: 'application/pdf' }]
-      : undefined;
-
-    for (const h of handlers) {
-      await notifications.enqueue({
-        type: 'CLOSURE',
-        complaint: complaint._id,
-        recipient: h.email,
-        recipientUser: h._id,
-        attachments: closureAttachments,
-        dedupeKey: `CLOSURE_HANDLER:${complaint._id}:${h.email}`,
-        message: complaintSuccessfullyClosed(complaint, { recipientName: h.name, isHandler: true }),
-      });
-      await inApp.createNotification({
-        recipient: h._id,
-        complaint: complaint._id,
-        title: 'Complaint Successfully Closed',
-        message: `All CAPAs are closed. Complaint ${complaint.complaintNumber} has moved to Closed stage.`,
-        link: `/complaints/${complaint._id}?tab=D4`,
-      });
-    }
-    notifications.nudge();
+    await dispatchClosureNotifications(complaint);
   }
 
   return capa;
@@ -867,6 +990,34 @@ export async function dispatchMovedToD4Notifications(complaint) {
       }
     }
 
+    // 4.5 Identify Quality Head(s) — D3 complete & Complaint Handler approved -> open D4 to choose ERP
+    const qualityHeads = await findQualityHeads();
+    const handlerEmails = new Set(handlers.map((h) => h.email?.toLowerCase()).filter(Boolean));
+    const primaryHandlerName = handlers[0]?.name || 'Complaint Handler';
+    for (const qh of qualityHeads) {
+      await inApp.createNotification({
+        recipient: qh._id,
+        complaint: cId,
+        title: 'D4 Action Required — Choose ERP',
+        message: `D3 is complete and ${primaryHandlerName} (Complaint Handler) approved complaint ${complaint.complaintNumber}. It is now in D4 — please choose the ERP.`,
+        link: `/complaints/${cId}?tab=D4`,
+      });
+      if (qh.email && !handlerEmails.has(qh.email.toLowerCase())) {
+        await notifications.enqueue({
+          type: 'D4_NOTICE',
+          complaint: cId,
+          recipient: qh.email,
+          recipientUser: qh._id,
+          dedupeKey: `D4_NOTICE_QH:${cId}:${qh.email}:${now}`,
+          message: movedToD4Stage(complaint, {
+            recipientName: qh.name,
+            handlerName: primaryHandlerName,
+            isQualityHead: true,
+          }),
+        });
+      }
+    }
+
     // 5. Nudge notifications worker immediately
     notifications.nudge();
   } catch (err) {
@@ -923,51 +1074,7 @@ export async function closeComplaint(complaintId, body, { user, permissions }) {
   await complaint.save();
 
   try {
-    if (complaint.requester?.email) {
-      await notifications.enqueue({
-        type: 'CLOSURE',
-        complaint: complaint._id,
-        recipient: complaint.requester.email,
-        dedupeKey: `CLOSURE_REQUESTER:${complaint._id}:${Date.now()}`,
-        message: complaintSuccessfullyClosed(complaint, { recipientName: complaint.requester.name, isHandler: false }),
-      });
-    }
-
-    const handlers = await findComplaintHandlers(complaint);
-
-    let closureAttachments;
-    try {
-      const closurePdfBuf = await generateComplaintPdfBuffer(complaint);
-      if (closurePdfBuf) {
-        closureAttachments = [{
-          filename: `customerComplaintReport-${complaint.complaintNumber}.pdf`,
-          content: closurePdfBuf,
-          contentType: 'application/pdf',
-        }];
-      }
-    } catch {}
-
-    for (const h of handlers) {
-      if (h.email) {
-        await notifications.enqueue({
-          type: 'CLOSURE',
-          complaint: complaint._id,
-          recipient: h.email,
-          recipientUser: h._id,
-          attachments: closureAttachments,
-          dedupeKey: `CLOSURE_HANDLER:${complaint._id}:${h.email}:${Date.now()}`,
-          message: complaintSuccessfullyClosed(complaint, { recipientName: h.name, isHandler: true }),
-        });
-      }
-      await inApp.createNotification({
-        recipient: h._id,
-        complaint: complaint._id,
-        title: 'Complaint Successfully Closed',
-        message: `All CAPAs are closed. Complaint ${complaint.complaintNumber} has moved to Closed stage.`,
-        link: `/complaints/${complaint._id}?tab=D4`,
-      });
-    }
-    notifications.nudge();
+    await dispatchClosureNotifications(complaint, { includeTimestampInDedupe: true });
   } catch (err) {
     console.error('Failed to dispatch close notifications:', err);
   }

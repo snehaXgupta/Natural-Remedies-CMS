@@ -404,8 +404,17 @@ export async function decide(id, decision, { remarks, idempotencyKey }, { user, 
     );
 
     if (approve) {
-      const allCapas = await CapaRecord.find({ complaint: updated._id, deletedAt: null }).session(session).lean();
+      const rawCapas = await CapaRecord.find({ complaint: updated._id, deletedAt: null }).session(session).lean();
       const allRootCauses = await RootCause.find({ complaint: updated._id, deletedAt: null }).session(session).lean();
+      const rcById = new Map(allRootCauses.map((r) => [String(r._id), r]));
+      const allCapas = rawCapas.map((c) => {
+        const rc = rcById.get(String(c.rootCause));
+        return {
+          ...c,
+          rcCategory: c.rcCategory || rc?.category,
+          rcDescription: c.rcDescription || rc?.description,
+        };
+      });
 
       // Resolve Complaint Handler (complaint.coordinator, fallback to active quality_coordinator)
       let handlerUser = updated.coordinator
@@ -480,6 +489,42 @@ export async function decide(id, decision, { remarks, idempotencyKey }, { user, 
           message: `FRP Manager (${user.name}) approved root causes for complaint ${updated.complaintNumber}. It is now your turn to review and approve.`,
           link: `/complaints/${updated._id}?tab=D3`,
         });
+      }
+
+      // 3. Notify Quality Head(s) that FRP Manager approved all root causes
+      const qualityHeads = await User.find({ roles: 'quality_head', isActive: true }, { _id: 1, name: 1, email: 1 }).session(session).lean();
+      for (const qh of qualityHeads) {
+        await inApp.createNotification({
+          recipient: qh._id,
+          complaint: updated._id,
+          title: 'All Root Causes Approved by FRP Manager',
+          message: `FRP Manager (${user.name}) approved root causes for complaint ${updated.complaintNumber}. ${handlerName} (Complaint Handler) will review next.`,
+          link: `/complaints/${updated._id}?tab=D3`,
+        });
+        const qhEmailLower = qh.email?.toLowerCase();
+        const alreadySent = qhEmailLower && (
+          qhEmailLower === handlerUser?.email?.toLowerCase() ||
+          String(qh._id) === String(updated.frp)
+        );
+        if (qh.email && !alreadySent) {
+          await notifications.enqueue({
+            type: 'ROOT_CAUSES_APPROVED',
+            complaint: updated._id,
+            recipient: qh.email,
+            recipientUser: qh._id,
+            dedupeKey: `ROOT_CAUSES_APPROVED_QH:${updated._id}:${analysis.submissionCount}:${qh._id}`,
+            message: rootCausesApprovedNotice(updated, {
+              recipientName: qh.name,
+              managerName: user.name,
+              handlerName,
+              isQualityHead: true,
+              count: allRootCauses.length || allCapas.length || 1,
+              rootCauses: allCapas,
+            }),
+            session,
+          });
+          queued = true;
+        }
       }
       // Note: Responsible Person assignment email/notification is dispatched once Complaint Handler approves HANDLER_ROOT_CAUSE.
     }

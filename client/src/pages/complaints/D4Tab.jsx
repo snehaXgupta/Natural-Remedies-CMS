@@ -39,6 +39,10 @@ export function D4Tab({ complaint, onRefresh }) {
   const [isClosed, setIsClosed] = useState(false);
   const [savingClosure, setSavingClosure] = useState(false);
 
+  const isQualityHeadOrHandlerOrAdmin = Boolean(
+    user?.roles?.some((r) => ['admin', 'quality_head', 'quality_coordinator'].includes(r)) ||
+      (complaint?.coordinator && String(complaint.coordinator?._id || complaint.coordinator) === String(user?._id))
+  );
   const totalCopq = (Number(copq.logisticsCost) || 0) + (Number(copq.testingCost) || 0) + (Number(copq.reprocessingCost) || 0);
 
   const loadData = async () => {
@@ -185,7 +189,9 @@ export function D4Tab({ complaint, onRefresh }) {
                   const erpUser =
                     people.find((p) => String(p._id) === String(capa.erp?._id || capa.erp)) ||
                     (capa.erp?.name ? capa.erp : null);
-                  const isErpOrAdmin = erpUser?._id === user._id || user.roles?.includes('admin');
+                  const isAssignedErp = Boolean(erpUser?._id && String(erpUser._id) === String(user?._id));
+                  const canAssignErp = isQualityHeadOrHandlerOrAdmin;
+                  const canCloseCapa = isAssignedErp || isQualityHeadOrHandlerOrAdmin;
                   return (
                     <tr key={capa._id} className="hover:bg-slate-50/75">
                       <td className="px-3 py-2.5">
@@ -228,20 +234,29 @@ export function D4Tab({ complaint, onRefresh }) {
                         )}
                       </td>
                       <td className="px-3 py-2.5 text-right space-x-1">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEdit(capa)}
-                          className="px-2 py-1 text-xs font-medium text-blue-600 hover:bg-blue-50 rounded border border-blue-200 cursor-pointer transition-colors"
-                        >
-                          Edit Details
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenClose(capa)}
-                          className="px-2 py-1 text-xs font-medium text-blue-600 hover:bg-blue-50 rounded border border-blue-200 cursor-pointer transition-colors"
-                        >
-                          Review & Close
-                        </button>
+                        {canAssignErp && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEdit(capa)}
+                            className="px-2 py-1 text-xs font-medium text-blue-600 hover:bg-blue-50 rounded border border-blue-200 cursor-pointer transition-colors"
+                          >
+                            Edit Details
+                          </button>
+                        )}
+                        {canCloseCapa && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenClose(capa)}
+                            className="px-2 py-1 text-xs font-medium text-blue-600 hover:bg-blue-50 rounded border border-blue-200 cursor-pointer transition-colors"
+                          >
+                            Review & Close
+                          </button>
+                        )}
+                        {!canAssignErp && !canCloseCapa && (
+                          <span className="text-[11px] text-slate-400">
+                            {erpUser ? `Assigned to ${erpUser.name}` : 'Awaiting Quality Head'}
+                          </span>
+                        )}
                       </td>
                     </tr>
                   );

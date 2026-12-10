@@ -112,4 +112,17 @@ export const DEFAULT_ROLES = Object.freeze([
     description: 'Sees only complaints and actions assigned to them.',
     permissions: [P.COMPLAINT_VIEW_ASSIGNED, P.COMPLAINT_D4_EDIT],
   },
+  {
+    key: 'quality_head',
+    name: 'Quality Head',
+    description: 'Receives RCA & D4 stage notifications, assigns ERP in D4, and receives closed complaint SOP PDFs.',
+    permissions: [
+      P.COMPLAINT_VIEW_ALL,
+      P.COMPLAINT_D4_EDIT,
+      P.COMPLAINT_D4_APPROVE,
+      P.COMPLAINT_CLOSE,
+      P.REPORTS_VIEW,
+      P.AUDIT_VIEW,
+    ],
+  },
 ]);
