@@ -1,0 +1,13 @@
+
+steps : 
+sudo git checkout main 
+sudo git pull origin main 
+sudo git checkout prod 
+sudo git merge main
+docker compose up -d --build web api 
+
+# check logs of api container 
+sudo docker compose logs api
+
+# check logs of web container 
+sudo  docker compose logs web
