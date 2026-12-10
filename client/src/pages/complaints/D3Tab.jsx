@@ -1,5 +1,5 @@
 import { useEffect, useState, useMemo } from 'react';
-import { Plus, Pencil, Trash2, CornerDownRight, Lock, ChevronDown, X, Clock } from 'lucide-react';
+import { Plus, Pencil, Trash2, CornerDownRight, Lock, ChevronDown, X, Clock, User } from 'lucide-react';
 import { d3Api, complaintApi } from '../../api/endpoints.js';
 import { useAuth } from '../../auth/AuthContext.jsx';
 import { readError } from '../../api/client.js';
@@ -8,6 +8,7 @@ import { Button } from '../../components/Button.jsx';
 import { Badge } from '../../components/Badge.jsx';
 import { Field } from '../../components/Field.jsx';
 import { Modal } from '../../components/Modal.jsx';
+import { SearchableCombobox } from '../../components/SearchableCombobox.jsx';
 import { Loading, ErrorState } from '../../components/States.jsx';
 import { useToast } from '../../components/Toast.jsx';
 import { FishboneDiagram } from './FishboneDiagram.jsx';
@@ -357,10 +358,59 @@ function RootCauseModal({ open, d3, initial, onClose, onSave }) {
   );
 }
 
+/** Searchable lookup combobox for choosing a Responsible Person (name + email), matching D2 FRP / D4 ERP. */
+function ResponsiblePersonCombobox({ people = [], value, search, onSearchChange, onChange, placeholder = 'Type name or email to search Responsible Person...', error }) {
+  const cleanPeople = useMemo(
+    () => (people || []).filter((p) => !/demo/i.test(p.name || '') && !/demo/i.test(p.email || '')),
+    [people]
+  );
+
+  return (
+    <SearchableCombobox
+      items={cleanPeople}
+      search={search}
+      selectedKey={value}
+      onSearchChange={(val) => {
+        onSearchChange(val);
+        if (!val) onChange('');
+      }}
+      onClear={() => onChange('')}
+      onSelect={(p) => onChange(p._id)}
+      getKey={(p) => p._id}
+      getLabel={(p) => p.name || ''}
+      getSearchText={(p) => `${p.name || ''} ${p.email || ''} ${p.designation || ''} ${typeof p.department === 'string' ? p.department : p.department?.name || ''}`}
+      badgeIcon={<User className="h-3.5 w-3.5" />}
+      placeholder={placeholder}
+      emptyText={search ? `No employees found matching "${search}"` : 'No employees available'}
+      inputClassName={error ? 'border-red-500' : ''}
+      renderItem={(p) => {
+        const dept = typeof p.department === 'string' ? p.department : p.department?.name;
+        return (
+          <div className="p-2.5 flex flex-col">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-slate-900 text-xs">{p.name}</span>
+              {dept && (
+                <span className="text-[10px] font-medium text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
+                  {dept}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5">
+              {p.email && <span className="font-mono text-slate-600">{p.email}</span>}
+              {p.designation && <span>• {p.designation}</span>}
+            </div>
+          </div>
+        );
+      }}
+    />
+  );
+}
+
 const EMPTY_CAPA = { capaRequired: true, category: '', description: '', correctiveAction: '', preventiveAction: '', responsiblePerson: '', targetDate: '', actionStatus: 'NOT_STARTED' };
 
 function CapaModal({ open, initial, people, onClose, onSave }) {
   const [form, setForm] = useState(EMPTY_CAPA);
+  const [rpSearch, setRpSearch] = useState('');
   const [errors, setErrors] = useState(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -370,6 +420,7 @@ function CapaModal({ open, initial, people, onClose, onSave }) {
       ...EMPTY_CAPA, ...Object.fromEntries(Object.keys(EMPTY_CAPA).map((k) => [k, initial[k] ?? EMPTY_CAPA[k]])),
       responsiblePerson: initial.responsiblePerson?._id || '', targetDate: initial.targetDate ? new Date(initial.targetDate).toLocaleDateString('en-CA') : '',
     } : EMPTY_CAPA);
+    setRpSearch(initial?.responsiblePerson?.name || '');
   }, [open]); // eslint-disable-line
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
   const save = async () => { setBusy(true); const e = await onSave(form); setBusy(false); if (e) setErrors(e); };
@@ -405,10 +456,15 @@ function CapaModal({ open, initial, people, onClose, onSave }) {
             <Field label="Corrective action" required className="sm:col-span-2">{(p) => <textarea {...p} rows={2} className="field-input" value={form.correctiveAction} onChange={set('correctiveAction')} />}</Field>
             <Field label="Preventive action" className="sm:col-span-2">{(p) => <textarea {...p} rows={2} className="field-input" value={form.preventiveAction} onChange={set('preventiveAction')} />}</Field>
             <Field label="Responsible person" required>
-              {(p) => <select {...p} className="field-input" value={form.responsiblePerson} onChange={set('responsiblePerson')}>
-                <option value="">Select</option>
-                {people.map((u) => <option key={u._id} value={u._id}>{u.name}</option>)}
-              </select>}
+              {() => (
+                <ResponsiblePersonCombobox
+                  people={people}
+                  value={form.responsiblePerson}
+                  search={rpSearch}
+                  onSearchChange={setRpSearch}
+                  onChange={(id) => setForm({ ...form, responsiblePerson: id })}
+                />
+              )}
             </Field>
             <Field label="Target completion date" required>{(p) => <input {...p} type="date" className="field-input" value={form.targetDate} onChange={set('targetDate')} />}</Field>
           </>
@@ -470,6 +526,7 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
     timeline: new Date().toISOString().slice(0, 10),
   });
   const [rcErrors, setRcErrors] = useState({});
+  const [rpSearch, setRpSearch] = useState('');
   const [savingRc, setSavingRc] = useState(false);
 
   // Form state for attaching CAPA to orphaned root cause
@@ -483,6 +540,7 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
     timeline: new Date().toISOString().slice(0, 10),
   });
   const [attachCapaErrors, setAttachCapaErrors] = useState({});
+  const [attachRpSearch, setAttachRpSearch] = useState('');
   const [savingAttachCapa, setSavingAttachCapa] = useState(false);
 
   useEffect(() => {
@@ -560,13 +618,14 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
 
   const handleOpenAdd = () => {
     setRcErrors({});
+    setRpSearch('');
     setRcForm({
       category: 'Manpower',
       description: '',
       capaRequired: true,
       capaCategory: 'CA',
       capaDescription: '',
-      responsiblePerson: people[0]?._id || '',
+      responsiblePerson: '',
       timeline: new Date().toISOString().slice(0, 10),
     });
     setRcModalOpen(true);
@@ -586,12 +645,13 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
 
   const handleOpenAttachCapa = (rc) => {
     setAttachCapaTarget(rc);
+    setAttachRpSearch('');
     setAttachCapaForm({
       capaRequired: true,
       category: 'CA',
       description: rc.description || '',
       correctiveAction: rc.description || '',
-      responsiblePerson: people[0]?._id || '',
+      responsiblePerson: '',
       timeline: new Date().toISOString().slice(0, 10),
     });
     setAttachCapaErrors({});
@@ -1037,8 +1097,8 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
       {/* Add Root Cause Combined Popup Modal matching PDF Page 10 */}
       {rcModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 animate-in fade-in duration-150">
-          <div className="flex flex-col w-full max-w-lg rounded-md border border-slate-300 bg-white shadow-2xl overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-3 border-b border-slate-200 bg-white">
+          <div className="flex flex-col w-full max-w-lg rounded-md border border-slate-300 bg-white shadow-2xl overflow-visible">
+            <div className="flex items-center justify-between px-5 py-3 border-b border-slate-200 bg-white rounded-t-md">
               <h2 className="text-sm font-bold text-slate-800">Add Root Cause</h2>
               <button
                 type="button"
@@ -1126,21 +1186,17 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
 
                   <div>
                     <label className="block font-medium text-slate-700 mb-1">Responsible Person</label>
-                    <select
+                    <ResponsiblePersonCombobox
+                      people={people}
                       value={rcForm.responsiblePerson}
-                      onChange={(e) => {
-                        setRcForm({ ...rcForm, responsiblePerson: e.target.value });
+                      search={rpSearch}
+                      onSearchChange={setRpSearch}
+                      onChange={(id) => {
+                        setRcForm({ ...rcForm, responsiblePerson: id });
                         if (rcErrors.responsiblePerson) setRcErrors((prev) => ({ ...prev, responsiblePerson: undefined }));
                       }}
-                      className={`w-full h-8 rounded border ${rcErrors.responsiblePerson ? 'border-red-500' : 'border-slate-300'} px-2 text-slate-800 focus:border-[#0176d3] focus:outline-none`}
-                    >
-                      <option value="">Select a responsible person</option>
-                      {people.map((p) => (
-                        <option key={p._id} value={p._id}>
-                          {p.name}{p.designation ? ` (${p.designation})` : ''}
-                        </option>
-                      ))}
-                    </select>
+                      error={Boolean(rcErrors.responsiblePerson)}
+                    />
                     {rcErrors.responsiblePerson && (
                       <p className="text-red-600 text-[11px] mt-1 font-medium">{rcErrors.responsiblePerson}</p>
                     )}
@@ -1188,8 +1244,8 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
       {/* Attach CAPA Modal for Orphaned Root Cause */}
       {attachCapaTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 animate-in fade-in duration-150">
-          <div className="flex flex-col w-full max-w-lg rounded-md border border-slate-300 bg-white shadow-2xl overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-3 border-b border-slate-200 bg-white">
+          <div className="flex flex-col w-full max-w-lg rounded-md border border-slate-300 bg-white shadow-2xl overflow-visible">
+            <div className="flex items-center justify-between px-5 py-3 border-b border-slate-200 bg-white rounded-t-md">
               <div>
                 <h2 className="text-sm font-bold text-slate-800">Add CAPA for Root Cause</h2>
                 <p className="text-[11px] text-slate-500 mt-0.5">
@@ -1250,21 +1306,17 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
 
                   <div>
                     <label className="block font-medium text-slate-700 mb-1">Responsible Person</label>
-                    <select
+                    <ResponsiblePersonCombobox
+                      people={people}
                       value={attachCapaForm.responsiblePerson}
-                      onChange={(e) => {
-                        setAttachCapaForm({ ...attachCapaForm, responsiblePerson: e.target.value });
+                      search={attachRpSearch}
+                      onSearchChange={setAttachRpSearch}
+                      onChange={(id) => {
+                        setAttachCapaForm({ ...attachCapaForm, responsiblePerson: id });
                         if (attachCapaErrors.responsiblePerson) setAttachCapaErrors((prev) => ({ ...prev, responsiblePerson: undefined }));
                       }}
-                      className={`w-full h-8 rounded border ${attachCapaErrors.responsiblePerson ? 'border-red-500' : 'border-slate-300'} px-2 text-slate-800 focus:border-[#0176d3] focus:outline-none`}
-                    >
-                      <option value="">Select a responsible person</option>
-                      {people.map((p) => (
-                        <option key={p._id} value={p._id}>
-                          {p.name}{p.designation ? ` (${p.designation})` : ''}
-                        </option>
-                      ))}
-                    </select>
+                      error={Boolean(attachCapaErrors.responsiblePerson)}
+                    />
                     {attachCapaErrors.responsiblePerson && (
                       <p className="text-red-600 text-[11px] mt-1 font-medium">{attachCapaErrors.responsiblePerson}</p>
                     )}
@@ -1333,7 +1385,7 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
 
 /* ---------------- CAPA Implementation & Multi-Tier Approval (PDF Pages 14-19) ---------------- */
 
-function CapaImplementationSection({ complaint, d3, onReload, onChanged, onStartD4, isQaImplApproved }) {
+function CapaImplementationSection({ complaint, d3, onReload, onChanged, onStartD4, isImplApproved }) {
   const { user } = useAuth();
   const notify = useToast();
   const [editingId, setEditingId] = useState(null);
@@ -1422,7 +1474,6 @@ function CapaImplementationSection({ complaint, d3, onReload, onChanged, onStart
               const isRp = Boolean(user && String(capa.responsiblePerson?._id || capa.responsiblePerson) === String(user._id));
               const isFrp = Boolean(user && String(complaint.frp?._id || complaint.frp) === String(user._id));
               const isHandler = Boolean(user && (user.roles?.includes('quality_coordinator') || user.roles?.includes('admin') || /pooja/i.test(user.name || '')));
-              const isQa = Boolean(user && (user.roles?.includes('reviewer') || user.roles?.includes('admin') || /narayan/i.test(user.name || '')));
 
               return (
                 <tr key={capa._id} className="hover:bg-slate-50/50">
@@ -1498,7 +1549,6 @@ function CapaImplementationSection({ complaint, d3, onReload, onChanged, onStart
                           {[
                             ['FRP', capa.frpImplementationApproval?.status],
                             ['Handler', capa.handlerImplementationApproval?.status],
-                            ['QA', capa.qaImplementationApproval?.status],
                           ].map(([lbl, st]) => {
                             const s = (st || 'PENDING').toUpperCase();
                             const cls =
@@ -1522,22 +1572,12 @@ function CapaImplementationSection({ complaint, d3, onReload, onChanged, onStart
                                 FRP Review
                               </Button>
                             )}
-                            {/* Handler Tier (after FRP approves, or if QA already approved on older record) */}
+                            {/* Handler / Quality Handler Tier (after FRP approves — final approval step) */}
                             {(capa.handlerImplementationApproval?.status || 'PENDING').toUpperCase() === 'PENDING' &&
                               isHandler &&
-                              ((capa.frpImplementationApproval?.status || '').toUpperCase() === 'APPROVED' ||
-                                (capa.qaImplementationApproval?.status || '').toUpperCase() === 'APPROVED') && (
+                              (capa.frpImplementationApproval?.status || '').toUpperCase() === 'APPROVED' && (
                               <Button size="sm" variant="secondary" onClick={() => { setDecisionModal({ capa, tier: 'HANDLER' }); setDecisionType('APPROVED'); setDecisionComments(''); }}>
                                 Handler Review
-                              </Button>
-                            )}
-                            {/* QA Tier (after FRP & Handler approve) */}
-                            {(capa.qaImplementationApproval?.status || 'PENDING').toUpperCase() === 'PENDING' &&
-                              isQa &&
-                              (capa.frpImplementationApproval?.status || '').toUpperCase() === 'APPROVED' &&
-                              (capa.handlerImplementationApproval?.status || '').toUpperCase() === 'APPROVED' && (
-                              <Button size="sm" variant="secondary" onClick={() => { setDecisionModal({ capa, tier: 'QA' }); setDecisionType('APPROVED'); setDecisionComments(''); }}>
-                                QA Approval
                               </Button>
                             )}
                           </div>
@@ -1567,21 +1607,20 @@ function CapaImplementationSection({ complaint, d3, onReload, onChanged, onStart
             const missing = [];
             if ((c.frpImplementationApproval?.status || '').toUpperCase() !== 'APPROVED') missing.push('FRP');
             if ((c.handlerImplementationApproval?.status || '').toUpperCase() !== 'APPROVED') missing.push('Handler');
-            if ((c.qaImplementationApproval?.status || '').toUpperCase() !== 'APPROVED') missing.push('QA');
             return missing.length ? `${c.capaNumber} (${missing.join(', ')})` : null;
           })
           .filter(Boolean);
         return (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded border border-slate-200 bg-slate-50 px-4 py-3">
             <div className="text-xs text-slate-700">
-              {isQaImplApproved ? (
+              {isImplApproved ? (
                 <span className="font-semibold text-emerald-700">
                   All CAPA implementations are approved. Ready to forward this complaint to D4 Effectiveness Review.
                 </span>
               ) : (
                 <span>
                   Complete <strong>Action Implemented</strong> and check <strong>Forward for Review</strong> above.{' '}
-                  <strong>Proceed to D4</strong> unlocks once FRP, Complaint Handler, and QA Head approve.
+                  <strong>Proceed to D4</strong> unlocks once FRP and Complaint Handler approve.
                   {missingDetails.length > 0 && (
                     <span className="block mt-1 text-[11px] text-amber-700 font-medium">
                       Still pending: {missingDetails.join(' · ')}
@@ -1592,10 +1631,10 @@ function CapaImplementationSection({ complaint, d3, onReload, onChanged, onStart
             </div>
             <button
               type="button"
-              disabled={!isQaImplApproved}
+              disabled={!isImplApproved}
               onClick={onStartD4}
               className={`rounded px-4 py-1.5 text-xs font-bold shadow-xs transition-colors flex items-center gap-1.5 ${
-                isQaImplApproved
+                isImplApproved
                   ? 'bg-[#0176d3] text-white hover:bg-[#015ba5] cursor-pointer'
                   : 'bg-slate-200 text-slate-500 cursor-not-allowed'
               }`}
@@ -1753,14 +1792,13 @@ export function D3Tab({ complaint, review, refreshKey, editTrigger = 0, onChange
     );
   }, [allCapas]);
 
-  const isQaImplApproved = useMemo(() => {
+  const isImplApproved = useMemo(() => {
     const required = allCapas.filter((c) => c.capaRequired !== false);
     if (!required.length) return isHandlerApproved;
     return required.every(
       (c) =>
         (c.frpImplementationApproval?.status || '').toUpperCase() === 'APPROVED' &&
-        (c.handlerImplementationApproval?.status || '').toUpperCase() === 'APPROVED' &&
-        (c.qaImplementationApproval?.status || '').toUpperCase() === 'APPROVED'
+        (c.handlerImplementationApproval?.status || '').toUpperCase() === 'APPROVED'
     );
   }, [allCapas, isHandlerApproved]);
 
@@ -1889,7 +1927,7 @@ export function D3Tab({ complaint, review, refreshKey, editTrigger = 0, onChange
         onReject={onReject}
         canReview={user?.roles?.includes('reviewer') || user?.roles?.includes('admin') || /narayan/i.test(user?.name || '')}
         isHandlerApproved={isHandlerApproved}
-        onStartD4={isQaImplApproved && isAnyAssignedRp ? onStartD4 : null}
+        onStartD4={isImplApproved && isAnyAssignedRp ? onStartD4 : null}
       />
       {!canEdit && (
         <p className="flex items-center gap-1.5 text-xs text-slate-500"><Lock className="h-3.5 w-3.5" aria-hidden />
@@ -1940,7 +1978,7 @@ export function D3Tab({ complaint, review, refreshKey, editTrigger = 0, onChange
               onReload={load}
               onChanged={onChanged}
               onStartD4={onStartD4}
-              isQaImplApproved={isQaImplApproved}
+              isImplApproved={isImplApproved}
             />
           )}
         </>
