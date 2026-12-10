@@ -572,12 +572,10 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
 
   const allFrpApproved =
     activeCapas.length > 0 &&
-    activeCapas.every((c) => (c.frpManagerApproval?.status || c.approvalStatus || '').toUpperCase() === 'APPROVED') &&
-    complaint?.status !== 'D3_REWORK';
+    activeCapas.every((c) => (c.frpManagerApproval?.status || c.approvalStatus || '').toUpperCase() === 'APPROVED');
   const allHandlerApproved =
     activeCapas.length > 0 &&
-    activeCapas.every((c) => (c.handlerApproval?.status || '').toUpperCase() === 'APPROVED') &&
-    complaint?.status !== 'D3_REWORK';
+    activeCapas.every((c) => (c.handlerApproval?.status || '').toUpperCase() === 'APPROVED');
 
   const handleStartEdit = () => {
     if (!activeCapas.length) {
@@ -587,10 +585,6 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
 
     if (!allFrpApproved) {
       // Step 1: FRP Manager Approval is pending
-      if (complaint?.status === 'D3_REWORK' && activeCapas.every((c) => (c.frpManagerApproval?.status || '').toUpperCase() === 'APPROVED')) {
-        notify('Rejected root cause(s) returned to FRP. Waiting for FRP to add replacement root cause(s) and resubmit.', 'warn');
-        return;
-      }
       if (isFrpManager) {
         setEditMode('FRP_MANAGER');
         const sMap = {};
