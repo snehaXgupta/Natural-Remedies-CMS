@@ -122,29 +122,22 @@ export async function getFrpManager(complaint) {
     }
   }
 
-  // Fallback 1: Specifically designated QA Head / FRP Manager (Narayan)
-  const designated = await User.findOne(
-    {
-      $or: [{ email: 'narayan.v@naturalremedy.com' }, { name: /Narayan/i }],
-      isActive: true,
-    },
-    { _id: 1, name: 1, email: 1, designation: 1, roles: 1 }
-  ).lean();
-  if (designated && designated.email?.includes('@')) {
-    return designated;
-  }
-
-  // Fallback 2: Any active reviewer with a naturalremedy email
+  // Fallback 1: Any active Reviewer / FRP Manager
   const reviewer = await User.findOne(
-    {
-      roles: 'reviewer',
-      isActive: true,
-      email: /@naturalremedy\.com$/i,
-    },
+    { roles: 'reviewer', isActive: true },
     { _id: 1, name: 1, email: 1, designation: 1, roles: 1 }
   ).lean();
   if (reviewer && reviewer.email?.includes('@')) {
     return reviewer;
+  }
+
+  // Fallback 2: Active Quality Head / Admin
+  const fallbackHead = await User.findOne(
+    { roles: { $in: ['quality_head', 'admin'] }, isActive: true },
+    { _id: 1, name: 1, email: 1, designation: 1, roles: 1 }
+  ).lean();
+  if (fallbackHead && fallbackHead.email?.includes('@')) {
+    return fallbackHead;
   }
 
   return null;
@@ -353,7 +346,7 @@ export async function submit(id, { reviewerId, remarks, idempotencyKey }, { user
 
 async function assertMayDecide(complaint, user, permissions) {
   const isAdmin = permissions.has(P.USERS_MANAGE) || user.roles?.includes('admin');
-  const isHandler = user.roles?.includes('quality_coordinator') || /pooja/i.test(user.name) || /pooja/i.test(user.email);
+  const isHandler = user.roles?.includes('quality_coordinator');
   if (!permissions.has(P.COMPLAINT_D3_REVIEW) && !isAdmin && !isHandler) throw AppError.forbidden();
   const analysis = await RootCauseAnalysis.findOne({ complaint: complaint._id }).lean();
   if (!isAdmin && analysis && String(analysis.lastSubmittedBy) === String(user._id)) {
@@ -450,9 +443,9 @@ export async function decide(id, decision, { remarks, idempotencyKey }, { user, 
         : null;
       if (!handlerUser) {
         handlerUser = await User.findOne(
-          { $or: [{ email: /pooja\.v@naturalremedy\.com/i }, { roles: 'quality_coordinator' }], isActive: true },
+          { roles: 'quality_coordinator', isActive: true },
           { _id: 1, name: 1, email: 1 },
-        ).session(session).lean();
+        ).sort({ updatedAt: -1 }).session(session).lean();
       }
       const handlerName = handlerUser?.name || 'Complaint Handler';
 

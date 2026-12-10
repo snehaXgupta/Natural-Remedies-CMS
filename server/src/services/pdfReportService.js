@@ -266,8 +266,8 @@ export async function generateComplaintPdfBuffer(complaint) {
     doc.setLineWidth(0.25);
 
     const effDate = formatSopDate(c.complaintDate || c.createdAt || new Date());
-    const handlerName = c.coordinator?.name || 'Pooja';
-    const reviewerName = c.frp?.name || 'Shiva';
+    const handlerName = c.coordinator?.name || 'Complaint Handler';
+    const reviewerName = c.frp?.name || 'FRP';
 
     /* ================================= PAGE 1 ================================= */
     let y = 10;
@@ -289,10 +289,10 @@ export async function generateComplaintPdfBuffer(complaint) {
       c.country || c.location || ''
     ].filter(Boolean).join(' – ');
 
-    const prodName = c.d2?.verifiedProduct?.productName || c.reportedProduct?.name || c.productName || 'Manual preparation test';
-    const batchNo = c.d2?.verifiedProduct?.batchNumber || c.reportedProduct?.batchNumber || c.batchNumber || 'Manual preparation test';
+    const prodName = c.d2?.verifiedProduct?.productName || c.reportedProduct?.name || c.productName || '—';
+    const batchNo = c.d2?.verifiedProduct?.batchNumber || c.reportedProduct?.batchNumber || c.batchNumber || '—';
     const isRepetitive = c.d2?.investigation?.repeatComplaint ? 'true' : 'false';
-    const complaintNo = c.complaintNumber || 'HHP-26-3-161';
+    const complaintNo = c.complaintNumber || '—';
 
     const complaintRows = [
       ['Date of Complaint Receipt', effDate],
@@ -421,18 +421,17 @@ export async function generateComplaintPdfBuffer(complaint) {
               String(c.handlerApproval?.status || '').toUpperCase() === 'REJECTED',
           );
           return {
-            cat: capa.rcCategory || rc.category || 'Manpower',
-            rcDesc: (hasAnyRejected ? statusTag : '') + (capa.rcDescription || rc.description || 'Manual preparation test'),
+            cat: capa.rcCategory || rc.category || '—',
+            rcDesc: (hasAnyRejected ? statusTag : '') + (capa.rcDescription || rc.description || '—'),
             req: capa.capaRequired !== false ? 'Yes' : 'No',
-            capaType: capa.category || 'PA',
-            capaDesc: capa.description || 'Manual preparation test',
+            capaType: capa.category || 'CA',
+            capaDesc: capa.description || '—',
             rp: capa.responsiblePerson?.name || reviewerName,
-            timeline: formatSopDate(capa.targetDate || capa.timeline || c.complaintDate || '2026-03-12')
+            timeline: formatSopDate(capa.targetDate || capa.timeline || c.complaintDate) || '—'
           };
         })
       : [
-          { cat: 'Manpower', rcDesc: 'Manual preparation test', req: 'Yes', capaType: 'PA', capaDesc: 'Manual preparation test', rp: 'Prakash Naidu', timeline: '12-03-2026' },
-          { cat: 'Manpower', rcDesc: 'Manual preparation test', req: 'Yes', capaType: 'CA', capaDesc: 'Manual preparation test', rp: 'Saravanan P', timeline: '12-03-2026' }
+          { cat: '—', rcDesc: 'No root causes recorded yet', req: '—', capaType: '—', capaDesc: '—', rp: '—', timeline: '—' },
         ];
 
     const pageBottom = doc.internal.pageSize.getHeight() - 18;
@@ -514,16 +513,15 @@ export async function generateComplaintPdfBuffer(complaint) {
     );
     const t2Rows = activeCapas.length > 0
       ? activeCapas.map((capa) => ({
-          type: capa.category || 'PA',
-          desc: capa.description || 'Manual preparation test',
+          type: capa.category || 'CA',
+          desc: capa.description || '—',
           rp: capa.responsiblePerson?.name || reviewerName,
-          target: formatSopDate(capa.targetDate || '2026-03-12'),
-          implemented: capa.actionImplemented || 'Manual preparation test implemented',
-          review: capa.frpImplementationApproval?.status === 'APPROVED' ? 'Accepted' : (capa.actionStatus || 'Accepted')
+          target: formatSopDate(capa.targetDate) || '—',
+          implemented: capa.actionImplemented || 'Pending',
+          review: capa.frpImplementationApproval?.status === 'APPROVED' ? 'Accepted' : (capa.actionStatus || 'Pending')
         }))
       : [
-          { type: 'PA', desc: 'Manual preparation test', rp: 'Prakash Naidu', target: '12-Mar-2026', implemented: 'Manual preparation test', review: 'Accepted' },
-          { type: 'CA', desc: 'Manual preparation test', rp: 'Saravanan P', target: '12-Mar-2026', implemented: 'Manual preparation test', review: 'Accepted' }
+          { type: '—', desc: 'No CAPA actions recorded yet', rp: '—', target: '—', implemented: '—', review: '—' },
         ];
 
     const t2RowH = 7;
@@ -599,15 +597,14 @@ export async function generateComplaintPdfBuffer(complaint) {
 
     const t3Rows = activeCapas.length > 0
       ? activeCapas.map((capa) => ({
-          type: capa.category || 'PA',
-          implemented: capa.actionImplemented || 'Manual preparation test',
-          review: capa.effectivenessReview || 'Manual preparation test Approved',
-          erp: capa.erp?.name || 'Jensy Josephine',
-          schedule: capa.scheduleType === 'Frequency' ? (capa.scheduleFrequency || '2 weeks') : (formatSopDate(capa.scheduleTimeline) || '2 weeks')
+          type: capa.category || 'CA',
+          implemented: capa.actionImplemented || 'Pending',
+          review: capa.effectivenessReview || 'Pending',
+          erp: capa.erp?.name || 'Unassigned',
+          schedule: capa.scheduleType === 'Frequency' ? (capa.scheduleFrequency || '—') : (formatSopDate(capa.scheduleTimeline) || '—')
         }))
       : [
-          { type: 'PA', implemented: 'Manual preparation test', review: 'Manual preparation test Approved', erp: 'Jensy Josephine', schedule: '2 weeks' },
-          { type: 'CA', implemented: 'Manual preparation test', review: 'Manual preparation test Approved', erp: 'Jensy Josephine', schedule: '2 weeks' }
+          { type: '—', implemented: 'No effectiveness reviews recorded yet', review: '—', erp: '—', schedule: '—' },
         ];
 
     const t3RowH = 7;

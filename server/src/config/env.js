@@ -39,7 +39,7 @@ const schema = z.object({
   // Email. 'file' writes each message as a .eml file to MAIL_OUTBOX_DIR
   // (development); 'smtp' sends through the company's SMTP server; 'resend' / 'brevo' use HTTPS API.
   MAIL_DRIVER: z.enum(['file', 'smtp', 'resend', 'brevo']).default('file'),
-  MAIL_FROM: z.string().min(3).default('VetAura Quality Assurance <sneha@simpel.ai>'),
+  MAIL_FROM: z.string().min(3).default('VetAura Quality Assurance <quality@vetaura.com>'),
   MAIL_OUTBOX_DIR: z.string().default('./mail-outbox'),
   SMTP_HOST: z.string().optional(),
   SMTP_PORT: z.coerce.number().int().positive().default(587),

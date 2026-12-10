@@ -86,20 +86,19 @@ export async function createComplaint(input, { actor, origin, context } = {}) {
   const result = await mongoose.connection.transaction(async (session) => {
     const complaintDate = input.complaintDate || new Date();
     const complaintNumber = await nextComplaintNumber(complaintDate, session);
-    // Resolve Complaint Handler via assigned coordinator or database mapping (Pooja / quality_coordinator)
+    // Resolve Complaint Handler via assigned coordinator or active quality_coordinator user
     let handler = null;
     if (input.coordinator) {
       handler = await User.findById(input.coordinator).session(session).lean();
     }
     if (!handler) {
-      // Prioritize database-mapped Complaint Handler: Pooja
-      handler = await User.findOne({
-        $or: [{ email: 'pooja.v@naturalremedy.com' }, { name: /Pooja/i }],
-        isActive: true,
-      }).session(session).lean();
+      handler = await User.findOne({ roles: 'quality_coordinator', isActive: true })
+        .sort({ updatedAt: -1 })
+        .session(session)
+        .lean();
     }
     if (!handler) {
-      handler = await User.findOne({ roles: 'quality_coordinator', isActive: true }).session(session).lean();
+      handler = await User.findOne({ roles: 'admin', isActive: true }).session(session).lean();
     }
 
     const assignedCoordinator = input.coordinator || handler?._id || null;
