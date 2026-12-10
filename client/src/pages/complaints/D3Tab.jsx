@@ -478,13 +478,11 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
   const { user } = useAuth();
 
   // FRP Manager role check
-  // FRP Manager role check (Narayan / QA Head / Reviewer / Admin)
+  // FRP Manager role check (Reviewer / QA Head / Admin)
   const isFrpManager = Boolean(
     user && (
       user.roles?.includes('reviewer') ||
       user.roles?.includes('admin') ||
-      /narayan/i.test(user.name) ||
-      /narayan\.v@naturalremedy\.com/i.test(user.email) ||
       (complaint?.reviewer && String(complaint.reviewer._id || complaint.reviewer) === String(user._id)) ||
       (d3?.frpManager && String(d3.frpManager._id) === String(user._id)) ||
       user.designation?.toLowerCase().includes('qa head') ||
@@ -493,13 +491,12 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
     )
   );
 
-  // Complaint Handler role check (Pooja / Quality Coordinator / Admin)
+  // Complaint Handler role check (Quality Coordinator / Admin / Assigned Coordinator)
   const isHandler = Boolean(
     user && (
       user.roles?.includes('quality_coordinator') ||
       user.roles?.includes('admin') ||
-      /pooja/i.test(user.name) ||
-      /pooja\.v@naturalremedy\.com/i.test(user.email)
+      (complaint?.coordinator && String(complaint.coordinator._id || complaint.coordinator) === String(user._id))
     )
   );
 
@@ -1158,7 +1155,7 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
                 <textarea
                   rows={2}
                   value={rcForm.description}
-                  placeholder="e.g. manual preparation test"
+                  placeholder="e.g. Operator skipped torque calibration check"
                   onChange={(e) => {
                     setRcForm({ ...rcForm, description: e.target.value });
                     if (rcErrors.description) setRcErrors((prev) => ({ ...prev, description: undefined }));
@@ -1202,7 +1199,7 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
                     <textarea
                       rows={2}
                       value={rcForm.capaDescription}
-                      placeholder="e.g. manual preparation test"
+                      placeholder="e.g. Retrain operators and update SOP checklist"
                       onChange={(e) => {
                         setRcForm({ ...rcForm, capaDescription: e.target.value });
                         if (rcErrors.correctiveAction) setRcErrors((prev) => ({ ...prev, correctiveAction: undefined }));
@@ -1505,7 +1502,13 @@ function CapaImplementationSection({ complaint, d3, onReload, onChanged, isImplA
               const isEditing = editingId === capa._id;
               const isRp = Boolean(user && String(capa.responsiblePerson?._id || capa.responsiblePerson) === String(user._id));
               const isFrp = Boolean(user && String(complaint.frp?._id || complaint.frp) === String(user._id));
-              const isHandler = Boolean(user && (user.roles?.includes('quality_coordinator') || user.roles?.includes('admin') || /pooja/i.test(user.name || '')));
+              const isHandler = Boolean(
+                user && (
+                  user.roles?.includes('quality_coordinator') ||
+                  user.roles?.includes('admin') ||
+                  (complaint?.coordinator && String(complaint.coordinator._id || complaint.coordinator) === String(user._id))
+                )
+              );
 
               return (
                 <tr key={capa._id} className="hover:bg-slate-50/50">
@@ -1944,7 +1947,7 @@ export function D3Tab({ complaint, review, refreshKey, editTrigger = 0, onChange
         latestRejection={latestRejection}
         onApprove={onApprove}
         onReject={onReject}
-        canReview={user?.roles?.includes('reviewer') || user?.roles?.includes('admin') || /narayan/i.test(user?.name || '')}
+        canReview={user?.roles?.includes('reviewer') || user?.roles?.includes('admin')}
         isHandlerApproved={isHandlerApproved}
       />
       {!canEdit && (

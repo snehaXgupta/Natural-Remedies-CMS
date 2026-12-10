@@ -137,7 +137,7 @@ export function AcknowledgeModal({ open, complaint, onClose, onDone }) {
                     {coordEmail ? (
                       <span>{selectedCoordinator?.name || preview.coordinatorName || 'Quality Coordinator'} &lt;{coordEmail}&gt;</span>
                     ) : (
-                      <span>{preview?.coordinatorName || 'Quality Coordinator'} &lt;{preview?.coordinatorTo || 'pooja.v@naturalremedy.com'}&gt;</span>
+                      <span>{preview?.coordinatorName || 'Quality Coordinator'} &lt;{preview?.coordinatorTo || 'Unassigned'}&gt;</span>
                     )}
                   </dd>
                   <dt className="text-slate-500 font-medium">Subject</dt>
@@ -148,16 +148,27 @@ export function AcknowledgeModal({ open, complaint, onClose, onDone }) {
             )}
           </div>
 
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5 text-xs">
-            <span className="font-bold text-slate-700 text-[11px] uppercase tracking-wider block mb-0.5">
+          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5 text-xs space-y-1.5">
+            <label htmlFor="ack-coordinator" className="font-bold text-slate-700 text-[11px] uppercase tracking-wider block">
               Assigned Complaint Handler
-            </span>
-            <p className="font-semibold text-slate-900 text-xs">
-              {selectedCoordinator?.name || preview?.coordinatorName || complaint.coordinator?.name || 'Pooja (Complaint Handler)'}
-              <span className="ml-1 text-slate-500 font-normal text-[11px]">
-                &lt;{coordEmail || preview?.coordinatorTo || complaint.coordinator?.email || 'pooja.v@naturalremedy.com'}&gt;
-              </span>
-            </p>
+            </label>
+            <select
+              id="ack-coordinator"
+              value={coordinatorId}
+              onChange={(e) => setCoordinatorId(e.target.value)}
+              className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-900 focus:border-[#0176d3] focus:outline-none"
+            >
+              <option value="">
+                {preview?.coordinatorName ? `${preview.coordinatorName} (${preview.coordinatorTo || ''})` : 'Unassigned'}
+              </option>
+              {[...coordinators]
+                .sort((a, b) => Number(b.roles?.includes('quality_coordinator')) - Number(a.roles?.includes('quality_coordinator')))
+                .map((u) => (
+                  <option key={u._id} value={u._id}>
+                    {u.name} &lt;{u.email}&gt;{u.roles?.includes('quality_coordinator') ? ' — Quality Coordinator' : ''}
+                  </option>
+                ))}
+            </select>
           </div>
 
           <Field label="Internal remarks" hint="Optional. Recorded in the complaint history; never sent to the requester.">

@@ -11,10 +11,11 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
-const uri =
-  process.env.MONGODB_URI?.includes('mongodb+srv')
-    ? process.env.MONGODB_URI
-    : 'mongodb+srv://cmsadmin:password123sneha@serverpanelcluster0.rirs7s4.mongodb.net/sfa_cms?retryWrites=true&w=majority';
+const uri = process.env.MONGODB_URI;
+if (!uri) {
+  console.error('MONGODB_URI environment variable is required');
+  process.exit(1);
+}
 
 const CMO_LOCATIONS = [
   'Indus spray-3003',

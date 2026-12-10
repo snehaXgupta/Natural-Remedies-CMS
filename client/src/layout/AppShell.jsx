@@ -669,28 +669,28 @@ export function AppShell() {
 
               <section className="space-y-2 border-t border-slate-200 pt-4">
                 <h4 className="font-bold text-slate-900 text-xs uppercase tracking-wider">
-                  Key Roles & Primary Contacts
+                  Workflow Roles
                 </h4>
                 <div className="rounded border border-slate-200 divide-y divide-slate-100 text-xs">
-                  <div className="p-2.5 flex justify-between">
+                  <div className="p-2.5 flex justify-between gap-2">
                     <span className="font-medium text-slate-800">Admin</span>
-                    <span className="text-blue-600 font-semibold">Sneha (sneha@simpel.ai)</span>
+                    <span className="text-slate-600">Users, roles &amp; system settings</span>
                   </div>
-                  <div className="p-2.5 flex justify-between">
-                    <span className="font-medium text-slate-800">QA Head (Manager)</span>
-                    <span className="text-slate-600">Narayan (narayan.v@naturalremedy.com)</span>
+                  <div className="p-2.5 flex justify-between gap-2">
+                    <span className="font-medium text-slate-800">Quality Head</span>
+                    <span className="text-slate-600">RCA alerts, D4 ERP assignment &amp; closure PDF</span>
                   </div>
-                  <div className="p-2.5 flex justify-between">
+                  <div className="p-2.5 flex justify-between gap-2">
                     <span className="font-medium text-slate-800">Complaint Handler</span>
-                    <span className="text-slate-600">Pooja (pooja.v@naturalremedy.com)</span>
+                    <span className="text-slate-600">Quality Coordinator (D1, D2 &amp; D3 approval)</span>
                   </div>
-                  <div className="p-2.5 flex justify-between">
-                    <span className="font-medium text-slate-800">First Responsible Person (FRP)</span>
-                    <span className="text-slate-600">Shiva (shivu@naturalremedy.com) / Sridhar (sridhar.m@naturalremedy.com)</span>
+                  <div className="p-2.5 flex justify-between gap-2">
+                    <span className="font-medium text-slate-800">FRP Manager</span>
+                    <span className="text-slate-600">Reviewer / Department manager (D3 approval)</span>
                   </div>
-                  <div className="p-2.5 flex justify-between">
-                    <span className="font-medium text-slate-800">Responsible Person</span>
-                    <span className="text-slate-600">Natraj (nataraj.s@naturalremedy.com)</span>
+                  <div className="p-2.5 flex justify-between gap-2">
+                    <span className="font-medium text-slate-800">FRP / RP / ERP</span>
+                    <span className="text-slate-600">Assigned per complaint &amp; CAPA in D2–D4</span>
                   </div>
                 </div>
               </section>

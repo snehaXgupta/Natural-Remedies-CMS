@@ -156,7 +156,7 @@ export async function requestPasswordReset(email, context = {}) {
   // Use caller origin if available and allowed, otherwise configured APP_BASE_URL
   const appBase = (context?.origin && isOriginAllowed(context.origin))
     ? context.origin.replace(/\/$/, '')
-    : (env.APP_BASE_URL || 'https://naturalremediescms.netlify.app').replace(/\/$/, '');
+    : (env.APP_BASE_URL || env.CLIENT_ORIGIN).replace(/\/$/, '');
 
   const resetUrl = `${appBase}/reset-password?token=${rawToken}`;
   const template = passwordResetEmail({ user, resetUrl });

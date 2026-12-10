@@ -51,6 +51,7 @@ async function findComplaintHandlers(complaint) {
       ],
       isActive: true,
     },
+    { roles: 'quality_coordinator', isActive: true },
     { _id: 1, email: 1, name: 1 },
   ).lean();
 }
@@ -196,10 +197,10 @@ export async function getHandlerManager(complaint) {
     }
   }
 
-  // Fallback to designated QA Head / Manager (Narayan: Both FRP Manager & Handler Manager)
+  // Fallback to active Reviewer / Quality Head / Admin
   const designated = await User.findOne(
     {
-      $or: [{ email: 'narayan.v@naturalremedy.com' }, { name: /Narayan/i }],
+      roles: { $in: ['reviewer', 'quality_head'] },
       isActive: true,
     },
     { _id: 1, name: 1, email: 1, designation: 1, roles: 1 }
@@ -534,7 +535,7 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
         at: now,
         remarks: comments || 'Rejected by FRP Manager',
         version: rcaDoc?.submissionCount || 1,
-      }).catch(() => {});
+      }).catch(() => { });
     }
     await capa.save();
     return capa;
@@ -619,7 +620,7 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
               },
             },
             { upsert: true },
-          ).catch(() => {});
+          ).catch(() => { });
         }
         notifications.nudge();
       }
@@ -675,7 +676,7 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
         at: now,
         remarks: comments || 'Rejected by Complaint Handler',
         version: rcaDoc?.submissionCount || 1,
-      }).catch(() => {});
+      }).catch(() => { });
     }
     await capa.save();
     return capa;
@@ -832,7 +833,7 @@ export async function assignErp(capaId, { erpId, scheduleType, scheduleTimeline,
         summary: `Assigned ${erpUser.name} as Effectiveness Responsible Person (ERP) for ${capa.capaNumber}`,
         after: { erp: erpUser.name, scheduleType },
         context,
-      }).catch(() => {});
+      }).catch(() => { });
 
       await inApp.createNotification({
         recipient: erpUser._id,

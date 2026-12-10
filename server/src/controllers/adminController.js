@@ -107,7 +107,10 @@ export async function updateSystemSettings(req, res) {
 export async function testEmail(req, res) {
   const { mailer } = await import('../mail/mailer.js');
   const env = (await import('../config/env.js')).default;
-  const targetEmail = req.body?.to || req.user?.email || 'sneha@simpel.ai';
+  const targetEmail = req.body?.to || req.user?.email;
+  if (!targetEmail) {
+    return res.status(400).json({ error: { message: 'Provide a recipient email address to send a test email.' } });
+  }
 
   try {
     const info = await mailer().send({
