@@ -1091,15 +1091,15 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
                         />
                       ) : (
                         frpComment || handlerComment ? (
-                          <div className="space-y-0.5 text-xs max-w-xs">
+                          <div className={`space-y-0.5 text-xs max-w-xs ${isRejectedRow ? 'text-slate-400' : ''}`}>
                             {frpComment && (
                               <div className="truncate" title={`FRP: ${frpComment}`}>
-                                <span className="font-semibold text-slate-700">FRP:</span> {frpComment}
+                                <span className={`font-semibold ${isRejectedRow ? 'text-slate-400' : 'text-slate-700'}`}>FRP:</span> {frpComment}
                               </div>
                             )}
                             {handlerComment && (
                               <div className="truncate" title={`Handler: ${handlerComment}`}>
-                                <span className="font-semibold text-indigo-700">Handler:</span> {handlerComment}
+                                <span className={`font-semibold ${isRejectedRow ? 'text-slate-400' : 'text-indigo-700'}`}>Handler:</span> {handlerComment}
                               </div>
                             )}
                           </div>

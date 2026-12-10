@@ -559,40 +559,7 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
     });
 
     if (isApproved) {
-      // Point 23: Assign RP and notify
-      if (capa.responsiblePerson) {
-        const rpUser = await User.findById(capa.responsiblePerson, { name: 1, email: 1 }).lean();
-        if (rpUser) {
-          if (rpUser.email) {
-            await notifications.enqueue({
-              type: 'CAPA_IMPLEMENTATION_ASSIGNMENT',
-              complaint: complaint._id,
-              recipient: rpUser.email,
-              recipientUser: rpUser._id,
-              dedupeKey: `CAPA_ASSIGNMENT:${capa._id}:${Date.now()}`,
-              message: capaImplementationAssignment(complaint, capa, { rpName: rpUser.name }),
-            });
-            notifications.nudge();
-          }
-          await inApp.createNotification({
-            recipient: rpUser._id,
-            complaint: complaint._id,
-            title: 'Assigned as Responsible Person for CAPA',
-            message: `You have been assigned as Responsible Person to implement CAPA ${capa.capaNumber} for complaint ${complaint.complaintNumber}.`,
-            link: `/complaints/${complaint._id}?tab=D3`,
-          });
-          await ComplaintAssignment.create({
-            complaint: complaint._id,
-            role: 'RESPONSIBLE_PERSON',
-            assignee: rpUser._id,
-            assignedBy: user._id,
-            assignedAt: now,
-            reason: `Assigned as Responsible Person for CAPA ${capa.capaNumber}`,
-          }).catch(() => {});
-        }
-      }
-
-      // Check if ALL active (non-rejected) CAPAs now have handler approval -> Advance complaint to D3_APPROVED
+      // Check if ALL active (non-rejected) CAPAs now have handler approval -> Advance complaint & assign/notify RPs
       const allCapas = await CapaRecord.find({ complaint: complaint._id, deletedAt: null });
       const activeCapas = allCapas.filter(
         (c) => String(c._id) === String(capa._id) || !isCapaRejected(c),
@@ -612,6 +579,49 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
           { complaint: complaint._id },
           { $set: { status: 'APPROVED', reviewedAt: now, reviewedBy: user._id } }
         );
+
+        // Assign and notify Responsible Person(s) only once all active root causes are approved
+        for (const c of activeCapas) {
+          const targetCapa = String(c._id) === String(capa._id) ? capa : c;
+          await ensureCapaRootCause(targetCapa);
+          if (!targetCapa.responsiblePerson || targetCapa.capaRequired === false) continue;
+          const rpUser = await User.findById(targetCapa.responsiblePerson, { name: 1, email: 1 }).lean();
+          if (!rpUser) continue;
+
+          if (rpUser.email) {
+            await notifications.enqueue({
+              type: 'CAPA_IMPLEMENTATION_ASSIGNMENT',
+              complaint: complaint._id,
+              recipient: rpUser.email,
+              recipientUser: rpUser._id,
+              dedupeKey: `CAPA_ASSIGNMENT:${targetCapa._id}:${rpUser._id}`,
+              message: capaImplementationAssignment(complaint, targetCapa, { rpName: rpUser.name }),
+            });
+          }
+          await inApp.createNotification({
+            recipient: rpUser._id,
+            complaint: complaint._id,
+            title: 'Assigned as Responsible Person for CAPA',
+            message: `You have been assigned as Responsible Person to implement CAPA ${targetCapa.capaNumber} for complaint ${complaint.complaintNumber}.`,
+            link: `/complaints/${complaint._id}?tab=D3`,
+          });
+          await ComplaintAssignment.findOneAndUpdate(
+            { complaint: complaint._id, role: 'RESPONSIBLE_PERSON', assignee: rpUser._id, active: true },
+            {
+              $setOnInsert: {
+                complaint: complaint._id,
+                role: 'RESPONSIBLE_PERSON',
+                assignee: rpUser._id,
+                assignedBy: user._id,
+                assignedAt: now,
+                active: true,
+                reason: `Assigned as Responsible Person for CAPA ${targetCapa.capaNumber}`,
+              },
+            },
+            { upsert: true },
+          ).catch(() => {});
+        }
+        notifications.nudge();
       }
     } else if (isRejected) {
       // Point 30: Notify FRP via in-app notification and email to revise & resubmit

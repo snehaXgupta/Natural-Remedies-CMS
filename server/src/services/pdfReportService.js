@@ -414,10 +414,15 @@ export async function generateComplaintPdfBuffer(complaint) {
           const isRejected =
             String(capa.frpManagerApproval?.status || '').toUpperCase() === 'REJECTED' ||
             String(capa.handlerApproval?.status || '').toUpperCase() === 'REJECTED';
-          const statusTag = isRejected ? ' [Rejected]' : ' [Approved]';
+          const statusTag = isRejected ? '[Rejected] ' : '[Approved] ';
+          const hasAnyRejected = capas.some(
+            (c) =>
+              String(c.frpManagerApproval?.status || '').toUpperCase() === 'REJECTED' ||
+              String(c.handlerApproval?.status || '').toUpperCase() === 'REJECTED',
+          );
           return {
             cat: capa.rcCategory || rc.category || 'Manpower',
-            rcDesc: (capa.rcDescription || rc.description || 'Manual preparation test') + (capas.some((c) => c.frpManagerApproval?.status === 'REJECTED' || c.handlerApproval?.status === 'REJECTED') ? statusTag : ''),
+            rcDesc: (hasAnyRejected ? statusTag : '') + (capa.rcDescription || rc.description || 'Manual preparation test'),
             req: capa.capaRequired !== false ? 'Yes' : 'No',
             capaType: capa.category || 'PA',
             capaDesc: capa.description || 'Manual preparation test',
