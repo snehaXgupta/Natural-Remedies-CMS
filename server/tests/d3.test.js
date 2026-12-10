@@ -255,7 +255,7 @@ describe('who can change D3, and when', () => {
     expect(afterResubmit.capas[0].handlerApproval.status).toBe('PENDING');
   });
 
-  it('restricts Forward for Review and Proceed to D4 to the assigned Responsible Person after 2-step approval', async () => {
+  it('restricts Forward for Review to assigned RP and auto-advances to D4 after 2-step approval', async () => {
     const { agent, url, complaint } = await inD3();
     const rp = await makeUser({ roles: ['employee'], name: 'Natraj RP' });
     const mgr = await makeUser({ roles: ['reviewer'], name: 'Narayan Mgr' });
@@ -304,21 +304,12 @@ describe('who can change D3, and when', () => {
       forwardForReview: true,
     }).expect(200);
 
-    // RP cannot Proceed to D4 before 2-step approvals complete
-    await rpAgent.post(`/api/complaints/${complaint._id}/d4/start`).expect(409);
-
-    // 2-step approvals ONLY: FRP -> Handler (ends here, no QA step needed)
+    // Step 1: FRP approves -> still in D3 waiting for Handler
     await agent.post(`/api/complaints/${complaint._id}/capa/${capaId}/implementation-decision`).send({ tier: 'FRP', decision: 'APPROVED' }).expect(200);
-    await handlerAgent.post(`/api/complaints/${complaint._id}/capa/${capaId}/implementation-decision`).send({ tier: 'HANDLER', decision: 'APPROVED' }).expect(200);
-
-    // Stays in D3 until RP clicks Proceed to D4
     expect((await Complaint.findById(complaint._id)).stage).toBe('D3');
 
-    // Non-RP (FRP / Handler) cannot forward to D4
-    await agent.post(`/api/complaints/${complaint._id}/d4/start`).expect(403);
-
-    // Assigned RP forwards to D4 cleanly without QA approval
-    await rpAgent.post(`/api/complaints/${complaint._id}/d4/start`).expect(200);
+    // Step 2: Handler approves -> automatically forwards to D4 without manual button click
+    await handlerAgent.post(`/api/complaints/${complaint._id}/capa/${capaId}/implementation-decision`).send({ tier: 'HANDLER', decision: 'APPROVED' }).expect(200);
     const moved = await Complaint.findById(complaint._id).lean();
     expect(moved.stage).toBe('D4');
     expect(moved.status).toBe('D4_IN_PROGRESS');

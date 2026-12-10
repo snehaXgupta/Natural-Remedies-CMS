@@ -29,6 +29,33 @@ import { generateComplaintPdfBuffer } from './pdfReportService.js';
 
 
 /**
+ * Resolve Complaint Handler recipient(s) for operational emails.
+ * Sends strictly to the assigned complaint handler (even if they also hold admin),
+ * falling back to active quality_coordinator / Pooja only when unassigned — never
+ * broadcasting to pure admin accounts.
+ */
+async function findComplaintHandlers(complaint) {
+  const coordinatorId = complaint?.coordinator?._id || complaint?.coordinator;
+  if (coordinatorId) {
+    const assigned = await User.findOne(
+      { _id: coordinatorId, isActive: true },
+      { _id: 1, email: 1, name: 1 },
+    ).lean();
+    if (assigned) return [assigned];
+  }
+  return User.find(
+    {
+      $or: [
+        { roles: 'quality_coordinator' },
+        { email: /pooja\.v@naturalremedy\.com/i },
+      ],
+      isActive: true,
+    },
+    { _id: 1, email: 1, name: 1 },
+  ).lean();
+}
+
+/**
  * Automatically resolve the Complaint Handler's Manager from database mapping.
  */
 export async function getHandlerManager(complaint) {
@@ -111,15 +138,7 @@ export async function updateCapaImplementation(capaId, { actionImplemented, forw
       capa.handlerImplementationApproval = { status: 'PENDING' };
 
       // Notify Complaint Handler
-      const coordinatorId = complaint.coordinator?._id || complaint.coordinator;
-      const handlers = await User.find({
-        $or: [
-          ...(coordinatorId ? [{ _id: coordinatorId }] : []),
-          { roles: { $in: ['admin', 'quality_coordinator'] } },
-          { email: /pooja\.v@naturalremedy\.com/i },
-        ],
-        isActive: true,
-      }, { _id: 1, email: 1, name: 1 }).lean();
+      const handlers = await findComplaintHandlers(complaint);
 
       for (const h of handlers) {
         await inApp.createNotification({
@@ -210,21 +229,9 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
     });
     if (isApproved) {
       capa.reviewStatus = 'REVIEWED';
-      // Notify Complaint Handlers (SOP Point 20.o)
-      const coordinatorId = complaint.coordinator?._id || complaint.coordinator;
-      const handlers = await User.find({
-        $or: [
-          ...(coordinatorId ? [{ _id: coordinatorId }] : []),
-          { roles: { $in: ['admin', 'quality_coordinator'] } },
-          { email: /pooja\.v@naturalremedy\.com/i },
-        ],
-        isActive: true,
-      }, { _id: 1, email: 1, name: 1 }).lean();
-
-      const primaryHandlerName =
-        handlers.find((h) => String(h._id) === String(coordinatorId))?.name ||
-        handlers[0]?.name ||
-        'Complaint Handler';
+      // Notify Complaint Handler
+      const handlers = await findComplaintHandlers(complaint);
+      const primaryHandlerName = handlers[0]?.name || 'Complaint Handler';
 
       for (const h of handlers) {
         await inApp.createNotification({
@@ -498,16 +505,8 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
     });
     if (isApproved) {
       capa.handlerImplementationApproval = { status: 'PENDING' };
-      // Notify Complaint Handlers
-      const coordinatorId = complaint.coordinator?._id || complaint.coordinator;
-      const handlers = await User.find({
-        $or: [
-          ...(coordinatorId ? [{ _id: coordinatorId }] : []),
-          { roles: { $in: ['admin', 'quality_coordinator'] } },
-          { email: /pooja\.v@naturalremedy\.com/i },
-        ],
-        isActive: true,
-      }, { _id: 1, email: 1, name: 1 }).lean();
+      // Notify Complaint Handler
+      const handlers = await findComplaintHandlers(complaint);
 
       for (const h of handlers) {
         await inApp.createNotification({
@@ -586,23 +585,18 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
 
   await capa.save();
 
-  // Once Complaint Handler approves (final 2nd step), notify Responsible Persons that they can Proceed to D4
+  // Once Complaint Handler approves (final 2nd step), automatically advance complaint to D4
   if (normalizedTier === 'HANDLER' && isApproved) {
     const allCapas = await CapaRecord.find({ complaint: complaint._id, deletedAt: null, capaRequired: { $ne: false } }).lean();
     const allApproved = allCapas.length > 0 && allCapas.every(
       (c) => c.frpImplementationApproval?.status === 'APPROVED' && c.handlerImplementationApproval?.status === 'APPROVED'
     );
     if (complaint.stage === STAGES.D3 && allApproved) {
-      const rpIds = Array.from(new Set(allCapas.map((c) => c.responsiblePerson).filter(Boolean).map(String)));
-      for (const rpId of rpIds) {
-        await inApp.createNotification({
-          recipient: rpId,
-          complaint: complaint._id,
-          title: 'CAPA Approved — Ready to Proceed to D4',
-          message: `All CAPA implementation approvals are complete for ${complaint.complaintNumber}. You can now click "Proceed to D4".`,
-          link: `/complaints/${complaint._id}?tab=D3`,
-        }).catch(() => {});
-      }
+      complaint.stage = STAGES.D4;
+      complaint.status = S.D4_IN_PROGRESS;
+      complaint.lastActivityAt = now;
+      await complaint.save();
+      await dispatchMovedToD4Notifications(complaint);
     }
   }
 
@@ -690,7 +684,7 @@ export async function closeCapa(capaId, { effectivenessReview, isClosed }, { use
 
   // Notify Complaint Handler only if marking as closed for the first time (SOP Point 37)
   if (isClosed && !wasAlreadyClosed) {
-    const handlers = await User.find({ roles: { $in: ['admin', 'quality_coordinator'] } }).lean();
+    const handlers = await findComplaintHandlers(complaint);
     for (const h of handlers) {
       await inApp.createNotification({
         recipient: h._id,
@@ -743,7 +737,7 @@ export async function closeCapa(capaId, { effectivenessReview, isClosed }, { use
     }
 
     // 2. Complaint Handler: gets closure email WITH official SOP PDF report attachment
-    const handlers = await User.find({ roles: { $in: ['admin', 'quality_coordinator'] } }).lean();
+    const handlers = await findComplaintHandlers(complaint);
     const closurePdfBuf = await generateComplaintPdfBuffer(complaint);
     const closureAttachments = closurePdfBuf
       ? [{ filename: `customerComplaintReport-${complaint.complaintNumber}.pdf`, content: closurePdfBuf, contentType: 'application/pdf' }]
@@ -799,16 +793,8 @@ export async function dispatchMovedToD4Notifications(complaint) {
       console.error('PDF buffer generation failed for D4 notice:', pdfErr);
     }
 
-    // 2. Identify Complaint Handler(s)
-    const coordinatorId = complaint.coordinator?._id || complaint.coordinator;
-    const handlers = await User.find({
-      $or: [
-        ...(coordinatorId ? [{ _id: coordinatorId }] : []),
-        { roles: { $in: ['admin', 'quality_coordinator'] } },
-        { email: /pooja\.v@naturalremedy\.com/i },
-      ],
-      isActive: true,
-    }, { _id: 1, email: 1, name: 1 }).lean();
+    // 2. Identify Complaint Handler
+    const handlers = await findComplaintHandlers(complaint);
 
     for (const h of handlers) {
       if (h.email) {
@@ -947,15 +933,7 @@ export async function closeComplaint(complaintId, body, { user, permissions }) {
       });
     }
 
-    const coordinatorId = complaint.coordinator?._id || complaint.coordinator;
-    const handlers = await User.find({
-      $or: [
-        ...(coordinatorId ? [{ _id: coordinatorId }] : []),
-        { roles: { $in: ['admin', 'quality_coordinator'] } },
-        { email: /pooja\.v@naturalremedy\.com/i },
-      ],
-      isActive: true,
-    }, { _id: 1, email: 1, name: 1 }).lean();
+    const handlers = await findComplaintHandlers(complaint);
 
     let closureAttachments;
     try {

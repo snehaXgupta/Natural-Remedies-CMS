@@ -86,8 +86,7 @@ export async function createComplaint(input, { actor, origin, context } = {}) {
   const result = await mongoose.connection.transaction(async (session) => {
     const complaintDate = input.complaintDate || new Date();
     const complaintNumber = await nextComplaintNumber(complaintDate, session);
-    // Resolve Complaint Handler via Database Mapping (Pooja)
-    const adminUser = await User.findOne({ email: 'sneha@simpel.ai', isActive: true }).session(session).lean();
+    // Resolve Complaint Handler via assigned coordinator or database mapping (Pooja / quality_coordinator)
     let handler = null;
     if (input.coordinator) {
       handler = await User.findById(input.coordinator).session(session).lean();
@@ -101,9 +100,6 @@ export async function createComplaint(input, { actor, origin, context } = {}) {
     }
     if (!handler) {
       handler = await User.findOne({ roles: 'quality_coordinator', isActive: true }).session(session).lean();
-    }
-    if (!handler) {
-      handler = adminUser;
     }
 
     const assignedCoordinator = input.coordinator || handler?._id || null;
@@ -150,7 +146,7 @@ export async function createComplaint(input, { actor, origin, context } = {}) {
       });
     }
 
-    // 2. Notify Complaint Handler (Assigned Coordinator or Sneha)
+    // 2. Notify Assigned Complaint Handler only (never blanket-email admins)
     if (handler?.email) {
       const handlerEmail = newComplaintHandler(complaint, handler);
       await notifications.enqueue({
@@ -166,29 +162,6 @@ export async function createComplaint(input, { actor, origin, context } = {}) {
 
       inApp.createNotification({
         recipient: handler._id,
-        complaint: complaint._id,
-        title: 'New Complaint Received',
-        message: `A new complaint has been logged and requires your attention: ${complaint.complaintNumber}. Please review and take necessary action.`,
-        link: `/complaints/${complaint._id}`,
-      }).catch(() => {});
-    }
-
-    // Always ensure sneha@simpel.ai (Admin) also receives the handler notification
-    if (adminUser && String(adminUser._id) !== String(handler?._id)) {
-      const adminEmail = newComplaintHandler(complaint, adminUser);
-      await notifications.enqueue({
-        type: 'NEW_COMPLAINT_HANDLER',
-        channel: 'email',
-        complaint: complaint._id,
-        recipient: adminUser.email,
-        recipientUser: adminUser._id,
-        dedupeKey: `NEW_COMPLAINT_HANDLER_ADMIN:${complaint._id}`,
-        message: adminEmail,
-        session,
-      });
-
-      inApp.createNotification({
-        recipient: adminUser._id,
         complaint: complaint._id,
         title: 'New Complaint Received',
         message: `A new complaint has been logged and requires your attention: ${complaint.complaintNumber}. Please review and take necessary action.`,

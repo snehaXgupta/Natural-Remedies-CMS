@@ -1385,7 +1385,7 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
 
 /* ---------------- CAPA Implementation & Multi-Tier Approval (PDF Pages 14-19) ---------------- */
 
-function CapaImplementationSection({ complaint, d3, onReload, onChanged, onStartD4, isImplApproved }) {
+function CapaImplementationSection({ complaint, d3, onReload, onChanged, isImplApproved }) {
   const { user } = useAuth();
   const notify = useToast();
   const [editingId, setEditingId] = useState(null);
@@ -1592,15 +1592,8 @@ function CapaImplementationSection({ complaint, d3, onReload, onChanged, onStart
         </table>
       </div>
 
-      {/* Proceed to D4 Action Bar — visible ONLY to the assigned Responsible Person */}
-      {(() => {
-        const isAssignedRp = Boolean(
-          user &&
-          approvedCapas.some(
-            (c) => String(c.responsiblePerson?._id || c.responsiblePerson) === String(user._id)
-          )
-        );
-        if (!isAssignedRp || complaint.stage !== 'D3' || !onStartD4) return null;
+      {/* Automatic D4 Status Notice (no manual Proceed to D4 click needed) */}
+      {complaint.stage === 'D3' && (() => {
         const missingDetails = approvedCapas
           .filter((c) => c.capaRequired !== false)
           .map((c) => {
@@ -1611,36 +1604,22 @@ function CapaImplementationSection({ complaint, d3, onReload, onChanged, onStart
           })
           .filter(Boolean);
         return (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded border border-slate-200 bg-slate-50 px-4 py-3">
-            <div className="text-xs text-slate-700">
-              {isImplApproved ? (
-                <span className="font-semibold text-emerald-700">
-                  All CAPA implementations are approved. Ready to forward this complaint to D4 Effectiveness Review.
-                </span>
-              ) : (
-                <span>
-                  Complete <strong>Action Implemented</strong> and check <strong>Forward for Review</strong> above.{' '}
-                  <strong>Proceed to D4</strong> unlocks once FRP and Complaint Handler approve.
-                  {missingDetails.length > 0 && (
-                    <span className="block mt-1 text-[11px] text-amber-700 font-medium">
-                      Still pending: {missingDetails.join(' · ')}
-                    </span>
-                  )}
-                </span>
-              )}
-            </div>
-            <button
-              type="button"
-              disabled={!isImplApproved}
-              onClick={onStartD4}
-              className={`rounded px-4 py-1.5 text-xs font-bold shadow-xs transition-colors flex items-center gap-1.5 ${
-                isImplApproved
-                  ? 'bg-[#0176d3] text-white hover:bg-[#015ba5] cursor-pointer'
-                  : 'bg-slate-200 text-slate-500 cursor-not-allowed'
-              }`}
-            >
-              Proceed to D4 &rarr;
-            </button>
+          <div className="mt-3 rounded border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-700">
+            {isImplApproved ? (
+              <span className="font-semibold text-emerald-700">
+                All CAPA implementations are approved by FRP and Complaint Handler. Moving complaint to D4 Effectiveness Review.
+              </span>
+            ) : (
+              <span>
+                Complete <strong>Action Implemented</strong> and check <strong>Forward for Review</strong> above.{' '}
+                Once <strong>FRP</strong> and <strong>Complaint Handler</strong> approve, the complaint automatically moves to <strong>D4 Effectiveness Review</strong>.
+                {missingDetails.length > 0 && (
+                  <span className="block mt-1 text-[11px] text-amber-700 font-medium">
+                    Still pending: {missingDetails.join(' · ')}
+                  </span>
+                )}
+              </span>
+            )}
           </div>
         );
       })()}
@@ -1927,7 +1906,6 @@ export function D3Tab({ complaint, review, refreshKey, editTrigger = 0, onChange
         onReject={onReject}
         canReview={user?.roles?.includes('reviewer') || user?.roles?.includes('admin') || /narayan/i.test(user?.name || '')}
         isHandlerApproved={isHandlerApproved}
-        onStartD4={isImplApproved && isAnyAssignedRp ? onStartD4 : null}
       />
       {!canEdit && (
         <p className="flex items-center gap-1.5 text-xs text-slate-500"><Lock className="h-3.5 w-3.5" aria-hidden />
@@ -1977,7 +1955,6 @@ export function D3Tab({ complaint, review, refreshKey, editTrigger = 0, onChange
               d3={d3}
               onReload={load}
               onChanged={onChanged}
-              onStartD4={onStartD4}
               isImplApproved={isImplApproved}
             />
           )}
