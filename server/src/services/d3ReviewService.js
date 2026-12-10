@@ -407,42 +407,64 @@ export async function decide(id, decision, { remarks, idempotencyKey }, { user, 
       const allCapas = await CapaRecord.find({ complaint: updated._id, deletedAt: null }).session(session).lean();
       const allRootCauses = await RootCause.find({ complaint: updated._id, deletedAt: null }).session(session).lean();
 
-      // 1. Notify FRP confirming all root causes approved by FRP Manager (SOP Page 13, Step 20.n)
+      // Resolve Complaint Handler (complaint.coordinator, fallback to active quality_coordinator)
+      let handlerUser = updated.coordinator
+        ? await User.findById(updated.coordinator, { _id: 1, name: 1, email: 1 }).session(session).lean()
+        : null;
+      if (!handlerUser) {
+        handlerUser = await User.findOne(
+          { $or: [{ email: /pooja\.v@naturalremedy\.com/i }, { roles: 'quality_coordinator' }], isActive: true },
+          { _id: 1, name: 1, email: 1 },
+        ).session(session).lean();
+      }
+      const handlerName = handlerUser?.name || 'Complaint Handler';
+
+      // 1. Notify FRP confirming root causes approved by FRP Manager (next: Complaint Handler)
       if (updated.frp) {
         const frp = await User.findById(updated.frp, { name: 1, email: 1 }).session(session).lean();
-        if (frp?.email) {
-          await notifications.enqueue({
-            type: 'ROOT_CAUSES_APPROVED',
+        if (frp) {
+          await inApp.createNotification({
+            recipient: frp._id,
             complaint: updated._id,
-            recipient: frp.email,
-            recipientUser: frp._id,
-            dedupeKey: `ROOT_CAUSES_APPROVED_FRP:${updated._id}:${analysis.submissionCount}`,
-            message: rootCausesApprovedNotice(updated, {
-              recipientName: frp.name,
-              managerName: user.name,
-              isHandler: false,
-              count: allRootCauses.length || allCapas.length || 1,
-              rootCauses: allCapas,
-            }),
-            session,
+            title: 'Root Causes Approved by FRP Manager',
+            message: `FRP Manager (${user.name}) approved root causes for complaint ${updated.complaintNumber}. ${handlerName} (Complaint Handler) will review and approve next.`,
+            link: `/complaints/${updated._id}?tab=D3`,
           });
-          queued = true;
+          if (frp.email) {
+            await notifications.enqueue({
+              type: 'ROOT_CAUSES_APPROVED',
+              complaint: updated._id,
+              recipient: frp.email,
+              recipientUser: frp._id,
+              dedupeKey: `ROOT_CAUSES_APPROVED_FRP:${updated._id}:${analysis.submissionCount}`,
+              message: rootCausesApprovedNotice(updated, {
+                recipientName: frp.name,
+                managerName: user.name,
+                handlerName,
+                isHandler: false,
+                count: allRootCauses.length || allCapas.length || 1,
+                rootCauses: allCapas,
+              }),
+              session,
+            });
+            queued = true;
+          }
         }
       }
 
-      // 2. Notify Complaint Handler that root causes have been approved (SOP Page 13, Step 20.o)
-      if (updated.coordinator) {
-        const handler = await User.findById(updated.coordinator, { name: 1, email: 1 }).session(session).lean();
-        if (handler?.email) {
+      // 2. Notify Complaint Handler that FRP Manager approved — now their turn to approve
+      if (handlerUser) {
+        if (handlerUser.email) {
           await notifications.enqueue({
             type: 'ROOT_CAUSES_APPROVED',
             complaint: updated._id,
-            recipient: handler.email,
-            recipientUser: handler._id,
+            recipient: handlerUser.email,
+            recipientUser: handlerUser._id,
             dedupeKey: `ROOT_CAUSES_APPROVED_HANDLER:${updated._id}:${analysis.submissionCount}`,
             message: rootCausesApprovedNotice(updated, {
-              recipientName: handler.name,
+              recipientName: handlerUser.name,
               managerName: user.name,
+              handlerName,
               isHandler: true,
               count: allRootCauses.length || allCapas.length || 1,
               rootCauses: allCapas,
@@ -452,10 +474,10 @@ export async function decide(id, decision, { remarks, idempotencyKey }, { user, 
           queued = true;
         }
         await inApp.createNotification({
-          recipient: updated.coordinator,
+          recipient: handlerUser._id,
           complaint: updated._id,
-          title: 'Root Causes Approved by FRP Manager',
-          message: `FRP Manager (${user.name}) approved root causes for complaint ${updated.complaintNumber}. Please complete Complaint Handler review.`,
+          title: 'FRP Manager Approved — Your Turn (Complaint Handler)',
+          message: `FRP Manager (${user.name}) approved root causes for complaint ${updated.complaintNumber}. It is now your turn to review and approve.`,
           link: `/complaints/${updated._id}?tab=D3`,
         });
       }

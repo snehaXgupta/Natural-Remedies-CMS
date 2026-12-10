@@ -221,12 +221,17 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
         isActive: true,
       }, { _id: 1, email: 1, name: 1 }).lean();
 
+      const primaryHandlerName =
+        handlers.find((h) => String(h._id) === String(coordinatorId))?.name ||
+        handlers[0]?.name ||
+        'Complaint Handler';
+
       for (const h of handlers) {
         await inApp.createNotification({
           recipient: h._id,
           complaint: complaint._id,
-          title: 'Root Causes Approved by FRP Manager',
-          message: `FRP Manager (${user.name}) approved root causes for complaint ${complaint.complaintNumber}. You can now complete Handler Review.`,
+          title: 'FRP Manager Approved — Your Turn (Complaint Handler)',
+          message: `FRP Manager (${user.name}) approved root causes for complaint ${complaint.complaintNumber}. It is now your turn to review and approve.`,
           link: `/complaints/${complaint._id}?tab=D3`,
         });
         if (h.email) {
@@ -239,6 +244,7 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
             message: rootCausesApprovedNotice(complaint, {
               recipientName: h.name,
               managerName: user.name,
+              handlerName: primaryHandlerName,
               isHandler: true,
               count: 1,
               rootCauses: [capa],
@@ -255,7 +261,7 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
             recipient: frpUser._id,
             complaint: complaint._id,
             title: 'Root Causes Approved by FRP Manager',
-            message: `FRP Manager (${user.name}) approved root causes for complaint ${complaint.complaintNumber}.`,
+            message: `FRP Manager (${user.name}) approved root causes for complaint ${complaint.complaintNumber}. ${primaryHandlerName} (Complaint Handler) will review next.`,
             link: `/complaints/${complaint._id}?tab=D3`,
           });
           if (frpUser.email) {
@@ -268,6 +274,7 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
               message: rootCausesApprovedNotice(complaint, {
                 recipientName: frpUser.name,
                 managerName: user.name,
+                handlerName: primaryHandlerName,
                 isHandler: false,
                 count: 1,
                 rootCauses: [capa],
@@ -275,6 +282,20 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
             });
           }
         }
+      }
+      // Keep complaint status in sync when FRP Manager approves via the table
+      const allCapas = await CapaRecord.find({ complaint: complaint._id, deletedAt: null }).lean();
+      const allFrpDone = allCapas.length > 0 && allCapas.every((c) =>
+        String(c._id) === String(capa._id) ? true : c.frpManagerApproval?.status === 'APPROVED'
+      );
+      if (allFrpDone && [S.D3_IN_PROGRESS, S.D3_PENDING_APPROVAL, S.D3_REWORK].includes(complaint.status)) {
+        complaint.status = S.D3_APPROVED;
+        complaint.lastActivityAt = now;
+        await complaint.save();
+        await RootCauseAnalysis.updateOne(
+          { complaint: complaint._id },
+          { $set: { status: 'APPROVED', reviewedAt: now, reviewedBy: user._id } }
+        );
       }
       notifications.nudge();
     } else if (isRejected) {
@@ -524,51 +545,7 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
       comments,
     });
     if (isApproved) {
-      capa.qaImplementationApproval = { status: 'PENDING' };
-      // Notify QA reviewers (including Handler Manager from database mapping)
-      const handlerManager = await getHandlerManager(complaint);
-      const qas = await User.find({ roles: { $in: ['admin', 'reviewer'] }, isActive: true }, { _id: 1, email: 1, name: 1 }).lean();
-      const targetQas = handlerManager && !qas.some((q) => String(q._id) === String(handlerManager._id))
-        ? [handlerManager, ...qas]
-        : qas;
-
-      for (const q of targetQas) {
-        await inApp.createNotification({
-          recipient: q._id,
-          complaint: complaint._id,
-          title: 'CAPA Approval Required (QA / Handler Manager)',
-          message: `CAPA implementation for ${capa.capaNumber} was approved by Complaint Handler (${user.name}) and requires QA approval.`,
-          link: `/complaints/${complaint._id}?tab=D3`,
-        });
-        if (q.email) {
-          await notifications.enqueue({
-            type: 'CAPA_REVIEW_REQUIRED',
-            complaint: complaint._id,
-            recipient: q.email,
-            recipientUser: q._id,
-            dedupeKey: `CAPA_REVIEW_QA:${capa._id}:${q.email}:${Date.now()}`,
-            message: capaReviewRequired(complaint, capa, {
-              reviewerName: q.name,
-              reviewerRole: 'QA / Handler Manager',
-              implementedBy: user.name,
-              handlerName: user.name,
-            }),
-          });
-        }
-      }
-      notifications.nudge();
-    }
-  } else if (normalizedTier === 'QA') {
-    capa.qaImplementationApproval = { status: isApproved ? 'APPROVED' : 'REJECTED', comments, approver: user._id, date: now };
-    capa.approvalHistory.push({
-      step: 'QA CAPA Implementation Approval',
-      status: isApproved ? 'Approved' : 'Rejected',
-      assignedTo: user.name,
-      actualApprover: user.name,
-      date: now,
-      comments,
-    });
-    if (isApproved) {
+      // 2-step approval ends at Complaint Handler (Quality Handler) — no 3rd QA tier needed
       capa.actionStatus = 'COMPLETED';
     }
   }
@@ -609,10 +586,12 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
 
   await capa.save();
 
-  // If approved at QA, notify Responsible Persons that they can now Proceed to D4 (no auto-advance)
-  if (normalizedTier === 'QA' && isApproved) {
+  // Once Complaint Handler approves (final 2nd step), notify Responsible Persons that they can Proceed to D4
+  if (normalizedTier === 'HANDLER' && isApproved) {
     const allCapas = await CapaRecord.find({ complaint: complaint._id, deletedAt: null, capaRequired: { $ne: false } }).lean();
-    const allApproved = allCapas.length > 0 && allCapas.every((c) => c.qaImplementationApproval?.status === 'APPROVED');
+    const allApproved = allCapas.length > 0 && allCapas.every(
+      (c) => c.frpImplementationApproval?.status === 'APPROVED' && c.handlerImplementationApproval?.status === 'APPROVED'
+    );
     if (complaint.stage === STAGES.D3 && allApproved) {
       const rpIds = Array.from(new Set(allCapas.map((c) => c.responsiblePerson).filter(Boolean).map(String)));
       for (const rpId of rpIds) {
@@ -929,12 +908,11 @@ export async function startD4(complaintId, { user, permissions }) {
       capas.some(
         (c) =>
           c.frpImplementationApproval?.status !== 'APPROVED' ||
-          c.handlerImplementationApproval?.status !== 'APPROVED' ||
-          c.qaImplementationApproval?.status !== 'APPROVED'
+          c.handlerImplementationApproval?.status !== 'APPROVED'
       )
     ) {
       throw AppError.conflict(
-        'Cannot proceed to D4 until all CAPA implementations are approved by FRP, Complaint Handler, and QA Head.'
+        'Cannot proceed to D4 until all CAPA implementations are approved by FRP and Complaint Handler.'
       );
     }
     complaint.stage = STAGES.D4;

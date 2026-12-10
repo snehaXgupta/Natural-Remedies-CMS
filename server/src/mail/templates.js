@@ -519,7 +519,7 @@ ${button(link, 'View CAPA Record')}
 /**
  * 9. FRP Manager Approves Root Causes -> Sent to FRP & Complaint Handler (SOP Page 13, Step 20.n & 20.o)
  */
-export function rootCausesApprovedNotice(complaint, { recipientName, managerName, isHandler = false, count = 1, rootCauses = [] } = {}) {
+export function rootCausesApprovedNotice(complaint, { recipientName, managerName, handlerName, isHandler = false, count = 1, rootCauses = [] } = {}) {
   const number = complaint.complaintNumber;
   const link = capaLink(complaint._id);
 
@@ -555,18 +555,18 @@ export function rootCausesApprovedNotice(complaint, { recipientName, managerName
 
   if (isHandler) {
     // 20.o Email to Complaint Handler
-    const subject = `All Root Causes Approved from FRP Manager for - ${number}`;
+    const subject = `FRP Manager Approved Root Causes — Your Turn to Review (${number})`;
     const text = [
-      '✓ All Root Causes Approved',
+      '✓ FRP Manager Approved Root Causes',
       '',
       `Dear ${recipientName || 'Complaint Handler'},`,
       '',
-      `All Root Causes (CAFAs) for complaint ${number} have been successfully approved by ${managerName || 'FRP Manager'}.`,
+      `FRP Manager (${managerName || 'FRP Manager'}) has approved the root causes & CAPA for complaint ${number}. It is now your turn to review and approve.`,
       `Total Root Causes Approved: ${count}`,
       '',
       `View CAPA Record: ${link}`,
       '',
-      'Status: All corrective and preventive actions have been approved. You may now proceed with the CAPA Implementation phase.',
+      'Action Required: Please review and approve (or reject) the root causes & CAPA so the Responsible Person can begin CAPA implementation.',
       '',
       'Best Regards,',
       'Customer Relationship Management Team',
@@ -576,31 +576,33 @@ export function rootCausesApprovedNotice(complaint, { recipientName, managerName
 
     const html = layout({
       title: subject,
-      bodyHtml: `<h2 style="font-size:16px;font-weight:700;color:#16a34a;margin:0 0 14px;">✓ All Root Causes Approved</h2>
+      bodyHtml: `<h2 style="font-size:16px;font-weight:700;color:#16a34a;margin:0 0 14px;">✓ FRP Manager Approved Root Causes</h2>
 <p style="margin:0 0 12px;">Dear ${escapeHtml(recipientName || 'Complaint Handler')},</p>
-<p style="margin:0 0 10px;">All Root Causes (CAFAs) for complaint <strong>${escapeHtml(number)}</strong> have been successfully approved by <strong>${escapeHtml(managerName || 'FRP Manager')}</strong>.</p>
+<p style="margin:0 0 10px;">FRP Manager (<strong>${escapeHtml(managerName || 'FRP Manager')}</strong>) has approved the root causes &amp; CAPA for complaint <strong>${escapeHtml(number)}</strong>. <strong>It is now your turn to review and approve.</strong></p>
 <p style="margin:0 0 14px;font-weight:600;">Total Root Causes Approved: ${count}</p>
 ${rcTableHtml}
-${button(link, 'View CAPA Record')}
-<p style="margin:14px 0 0;font-weight:600;color:#1e293b;">Status: All corrective and preventive actions have been approved. You may now proceed with the CAPA Implementation phase.</p>`,
+${button(link, 'Review & Approve CAPA')}
+<p style="margin:14px 0 0;font-weight:600;color:#1e293b;">Action Required: Please review and approve the root causes &amp; CAPA to proceed to CAPA implementation.</p>`,
     });
 
     return { subject, text, html };
   }
 
   // 20.n Email to FRP
-  const subject = `Your Root Causes Have Been Approved - ${number}`;
+  const nextHandler = handlerName || 'Complaint Handler';
+  const subject = `FRP Manager Approved Your Root Causes - ${number}`;
   const text = [
-    '✓ All Root Causes Approved by FRP Manager',
+    '✓ Root Causes Approved by FRP Manager',
     '',
     `Dear ${recipientName || 'First Responsible Person'},`,
     '',
-    `All Root Causes submitted by you for complaint ${number} have been reviewed and approved by ${managerName || 'FRP Manager'}.`,
+    `FRP Manager (${managerName || 'FRP Manager'}) has reviewed and approved the root causes submitted by you for complaint ${number}.`,
+    `Complaint Handler (${nextHandler}) will review and approve next.`,
     `Total Root Causes Approved: ${count}`,
     '',
     `View CAPA Record: ${link}`,
     '',
-    'No further action is required from your end at this stage.',
+    'No further action is required from your end until CAPA implementation review.',
     '',
     'Best Regards,',
     'Customer Relationship Management Team',
@@ -608,13 +610,14 @@ ${button(link, 'View CAPA Record')}
 
   const html = layout({
     title: subject,
-    bodyHtml: `<h2 style="font-size:16px;font-weight:700;color:#16a34a;margin:0 0 14px;">✓ All Root Causes Approved by FRP Manager</h2>
+    bodyHtml: `<h2 style="font-size:16px;font-weight:700;color:#16a34a;margin:0 0 14px;">✓ Root Causes Approved by FRP Manager</h2>
 <p style="margin:0 0 12px;">Dear ${escapeHtml(recipientName || 'First Responsible Person')},</p>
-<p style="margin:0 0 10px;">All Root Causes submitted by you for complaint <strong>${escapeHtml(number)}</strong> have been reviewed and approved by <strong>${escapeHtml(managerName || 'FRP Manager')}</strong>.</p>
+<p style="margin:0 0 10px;">FRP Manager (<strong>${escapeHtml(managerName || 'FRP Manager')}</strong>) has reviewed and approved the root causes submitted by you for complaint <strong>${escapeHtml(number)}</strong>.</p>
+<p style="margin:0 0 10px;"><strong>${escapeHtml(nextHandler)}</strong> (Complaint Handler) will review and approve next.</p>
 <p style="margin:0 0 14px;font-weight:600;">Total Root Causes Approved: ${count}</p>
 ${rcTableHtml}
 ${button(link, 'View CAPA Record')}
-<p style="margin:14px 0 0;color:#64748b;">No further action is required from your end at this stage.</p>`,
+<p style="margin:14px 0 0;color:#64748b;">No further action is required from your end until CAPA implementation review.</p>`,
   });
 
   return { subject, text, html };
