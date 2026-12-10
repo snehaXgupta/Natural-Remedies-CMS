@@ -277,6 +277,19 @@ export async function deleteRootCause(id, rootCauseId, { user, permissions, cont
   const { complaint, analysis } = await editable(id, user, permissions);
   const rc = await RootCause.findOne({ _id: rootCauseId, analysis: analysis._id, deletedAt: null });
   if (!rc) throw AppError.notFound('Root cause');
+  const hasReviewedCapa = await CapaRecord.exists({
+    rootCause: rc._id,
+    deletedAt: null,
+    $or: [
+      { 'frpManagerApproval.status': 'REJECTED' },
+      { 'handlerApproval.status': 'REJECTED' },
+      { 'frpManagerApproval.status': 'APPROVED' },
+      { 'handlerApproval.status': 'APPROVED' },
+    ],
+  });
+  if (hasReviewedCapa) {
+    throw AppError.conflict('Reviewed or rejected root causes stay in the audit record and cannot be deleted. Add a new root cause instead.');
+  }
   const now = new Date();
   const capas = await CapaRecord.updateMany({ rootCause: rc._id, deletedAt: null }, { $set: { deletedAt: now, updatedBy: user._id } });
   rc.deletedAt = now;

@@ -74,12 +74,24 @@ export async function readinessIssues(complaintId) {
   const rootCauses = await RootCause.find({ analysis: analysis._id, deletedAt: null }).lean();
   if (!rootCauses.length) issues.push('Record at least one root cause.');
   const capas = await CapaRecord.find({ complaint: complaintId, deletedAt: null }).lean();
+  const rejectedRcIds = new Set(
+    capas
+      .filter((c) => ['REJECTED'].includes(c.frpManagerApproval?.status) || ['REJECTED'].includes(c.handlerApproval?.status))
+      .map((c) => String(c.rootCause)),
+  );
+  const activeCapas = capas.filter(
+    (c) => c.frpManagerApproval?.status !== 'REJECTED' && c.handlerApproval?.status !== 'REJECTED',
+  );
   for (const rc of rootCauses) {
+    if (rejectedRcIds.has(String(rc._id))) continue;
     if (!capas.some((c) => String(c.rootCause) === String(rc._id))) {
       issues.push(`Add a CAPA record (or record that CAPA is not required) for the root cause “${rc.description.slice(0, 60)}”.`);
     }
   }
-  for (const c of capas) {
+  if (!activeCapas.length && capas.length > 0) {
+    issues.push('Add at least one new non-rejected root cause and CAPA before resubmitting.');
+  }
+  for (const c of activeCapas) {
     if (c.capaRequired && (!c.correctiveAction || !c.responsiblePerson || !c.targetDate)) {
       issues.push(`${c.capaNumber} needs a corrective action, a responsible person and a target date.`);
     }
@@ -256,12 +268,18 @@ export async function submit(id, { reviewerId, remarks, idempotencyKey }, { user
     );
     const version = analysis.submissionCount;
     await CapaRecord.updateMany(
-      { complaint: updated._id, deletedAt: null },
+      {
+        complaint: updated._id,
+        deletedAt: null,
+        'frpManagerApproval.status': { $nin: ['REJECTED', 'APPROVED'] },
+        'handlerApproval.status': { $ne: 'REJECTED' },
+      },
       {
         $set: {
           reviewStatus: 'SUBMITTED',
           approvalStatus: 'PENDING',
-          ...(action === 'resubmitD3' ? { 'frpManagerApproval.status': 'PENDING', 'handlerApproval.status': 'PENDING' } : {}),
+          'frpManagerApproval.status': 'PENDING',
+          'handlerApproval.status': 'PENDING',
         },
       },
       { session },
@@ -378,7 +396,12 @@ export async function decide(id, decision, { remarks, idempotencyKey }, { user, 
       { returnDocument: 'after', session },
     );
     await CapaRecord.updateMany(
-      { complaint: updated._id, deletedAt: null },
+      {
+        complaint: updated._id,
+        deletedAt: null,
+        'frpManagerApproval.status': { $nin: approve ? ['REJECTED', 'APPROVED'] : ['REJECTED', 'APPROVED'] },
+        'handlerApproval.status': { $ne: 'REJECTED' },
+      },
       {
         $set: {
           reviewStatus: 'REVIEWED',
@@ -404,7 +427,12 @@ export async function decide(id, decision, { remarks, idempotencyKey }, { user, 
     );
 
     if (approve) {
-      const rawCapas = await CapaRecord.find({ complaint: updated._id, deletedAt: null }).session(session).lean();
+      const rawCapas = await CapaRecord.find({
+        complaint: updated._id,
+        deletedAt: null,
+        'frpManagerApproval.status': { $ne: 'REJECTED' },
+        'handlerApproval.status': { $ne: 'REJECTED' },
+      }).session(session).lean();
       const allRootCauses = await RootCause.find({ complaint: updated._id, deletedAt: null }).session(session).lean();
       const rcById = new Map(allRootCauses.map((r) => [String(r._id), r]));
       const allCapas = rawCapas.map((c) => {

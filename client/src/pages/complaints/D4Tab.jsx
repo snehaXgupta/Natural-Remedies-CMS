@@ -53,11 +53,16 @@ export function D4Tab({ complaint, onRefresh }) {
         d3Api.people().catch(() => ({ data: [] })),
       ]);
       const dataPayload = d3Res?.data || d3Res || {};
-      const extractedCapas =
+      const rawCapas =
         dataPayload.capas ||
         (dataPayload.rootCauses ? dataPayload.rootCauses.flatMap((r) => r.capas || []) : []) ||
         d3Res.capas ||
         [];
+      const extractedCapas = rawCapas.filter(
+        (c) =>
+          (c.frpManagerApproval?.status || '').toUpperCase() !== 'REJECTED' &&
+          (c.handlerApproval?.status || '').toUpperCase() !== 'REJECTED',
+      );
       setCapas(extractedCapas);
       setPeople(usersRes.data || usersRes || []);
     } catch (err) {

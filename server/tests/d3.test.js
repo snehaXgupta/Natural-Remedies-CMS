@@ -241,18 +241,46 @@ describe('who can change D3, and when', () => {
 
     const d3After = (await agent.get(url).expect(200)).body.data;
     expect(d3After.canEdit).toBe(true);
-    expect(d3After.capas[0].frpManagerApproval.status).toBe('PENDING');
+    expect(d3After.capas[0].frpManagerApproval.status).toBe('APPROVED');
     expect(d3After.capas[0].handlerApproval.status).toBe('REJECTED');
 
-    // 4. FRP can edit Fishbone structure and resubmit
+    // Rejected root cause stays in record and cannot be deleted
+    await agent.delete(`${url}/root-causes/${rcRes.body.data.rootCauses[0]._id}`).expect(409);
+
+    // Resubmitting without adding a new non-rejected root cause fails readiness
+    await agent.post(`${url}/submit`).send({ reviewerId: mgr._id }).expect(422);
+
+    // 4. FRP can edit Fishbone structure, add a replacement root cause, and resubmit
     await agent.post(`${url}/causes`).send({ category: 'Method', text: 'Missing torque check' }).expect(200);
+    const rc2Res = await agent.post(`${url}/root-causes`).send({
+      category: 'Method',
+      description: 'Torque check missing from SOP',
+      capa: {
+        capaRequired: true,
+        category: 'PA',
+        description: 'Add torque step to SOP',
+        correctiveAction: 'Add torque step to SOP',
+        responsiblePerson: frp._id,
+        targetDate: new Date(Date.now() + 86400000).toISOString(),
+      },
+    }).expect(200);
+    const capa2Id = rc2Res.body.data.capas[1]._id;
     const reviews = (await agent.get(`${url}/reviews`).expect(200)).body.data;
     expect(reviews[0]).toMatchObject({ kind: 'REJECTION', remarks: 'Update fishbone causes' });
 
     await agent.post(`${url}/submit`).send({ reviewerId: mgr._id }).expect(200);
     const afterResubmit = (await agent.get(url).expect(200)).body.data;
-    expect(afterResubmit.capas[0].frpManagerApproval.status).toBe('PENDING');
-    expect(afterResubmit.capas[0].handlerApproval.status).toBe('PENDING');
+    expect(afterResubmit.capas[0].handlerApproval.status).toBe('REJECTED');
+    expect(afterResubmit.capas[1].frpManagerApproval.status).toBe('PENDING');
+    expect(afterResubmit.capas[1].handlerApproval.status).toBe('PENDING');
+
+    // Manager approves replacement CAPA -> advances to D3_APPROVED ignoring frozen rejected CAPA
+    await mgrAgent.post(`/api/complaints/${complaint._id}/capa/${capa2Id}/implementation-decision`).send({
+      tier: 'FRP_MANAGER',
+      decision: 'APPROVED',
+      comments: 'Approved replacement',
+    }).expect(200);
+    expect((await Complaint.findById(complaint._id)).status).toBe('D3_APPROVED');
   });
 
   it('restricts Forward for Review to assigned RP and auto-advances to D4 after 2-step approval', async () => {

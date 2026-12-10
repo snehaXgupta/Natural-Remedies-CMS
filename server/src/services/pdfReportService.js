@@ -411,9 +411,13 @@ export async function generateComplaintPdfBuffer(complaint) {
     const t1Rows = capas.length > 0
       ? capas.map((capa) => {
           const rc = rootCauses.find((r) => String(r._id) === String(capa.rootCause)) || {};
+          const isRejected =
+            String(capa.frpManagerApproval?.status || '').toUpperCase() === 'REJECTED' ||
+            String(capa.handlerApproval?.status || '').toUpperCase() === 'REJECTED';
+          const statusTag = isRejected ? ' [Rejected]' : ' [Approved]';
           return {
             cat: capa.rcCategory || rc.category || 'Manpower',
-            rcDesc: capa.rcDescription || rc.description || 'Manual preparation test',
+            rcDesc: (capa.rcDescription || rc.description || 'Manual preparation test') + (capas.some((c) => c.frpManagerApproval?.status === 'REJECTED' || c.handlerApproval?.status === 'REJECTED') ? statusTag : ''),
             req: capa.capaRequired !== false ? 'Yes' : 'No',
             capaType: capa.category || 'PA',
             capaDesc: capa.description || 'Manual preparation test',
@@ -426,8 +430,13 @@ export async function generateComplaintPdfBuffer(complaint) {
           { cat: 'Manpower', rcDesc: 'Manual preparation test', req: 'Yes', capaType: 'CA', capaDesc: 'Manual preparation test', rp: 'Saravanan P', timeline: '12-03-2026' }
         ];
 
+    const pageBottom = doc.internal.pageSize.getHeight() - 18;
     const t1RowH = 7;
-    t1Rows.slice(0, 4).forEach((row) => {
+    t1Rows.forEach((row) => {
+      if (y + t1RowH > pageBottom) {
+        doc.addPage();
+        y = 14;
+      }
       doc.rect(margin, y, pageWidth, t1RowH);
       let xPos = margin;
       doc.setFont('helvetica', 'normal');
@@ -493,8 +502,13 @@ export async function generateComplaintPdfBuffer(complaint) {
     });
     y += colHeadH;
 
-    const t2Rows = capas.length > 0
-      ? capas.map((capa) => ({
+    const activeCapas = capas.filter(
+      (capa) =>
+        String(capa.frpManagerApproval?.status || '').toUpperCase() !== 'REJECTED' &&
+        String(capa.handlerApproval?.status || '').toUpperCase() !== 'REJECTED',
+    );
+    const t2Rows = activeCapas.length > 0
+      ? activeCapas.map((capa) => ({
           type: capa.category || 'PA',
           desc: capa.description || 'Manual preparation test',
           rp: capa.responsiblePerson?.name || reviewerName,
@@ -508,7 +522,11 @@ export async function generateComplaintPdfBuffer(complaint) {
         ];
 
     const t2RowH = 7;
-    t2Rows.slice(0, 3).forEach((row) => {
+    t2Rows.forEach((row) => {
+      if (y + t2RowH > pageBottom) {
+        doc.addPage();
+        y = 14;
+      }
       doc.rect(margin, y, pageWidth, t2RowH);
       let xPos = margin;
       doc.setFont('helvetica', 'normal');
@@ -574,8 +592,8 @@ export async function generateComplaintPdfBuffer(complaint) {
     });
     y += colHeadH;
 
-    const t3Rows = capas.length > 0
-      ? capas.map((capa) => ({
+    const t3Rows = activeCapas.length > 0
+      ? activeCapas.map((capa) => ({
           type: capa.category || 'PA',
           implemented: capa.actionImplemented || 'Manual preparation test',
           review: capa.effectivenessReview || 'Manual preparation test Approved',
@@ -588,7 +606,11 @@ export async function generateComplaintPdfBuffer(complaint) {
         ];
 
     const t3RowH = 7;
-    t3Rows.slice(0, 2).forEach((row) => {
+    t3Rows.forEach((row) => {
+      if (y + t3RowH > pageBottom) {
+        doc.addPage();
+        y = 14;
+      }
       doc.rect(margin, y, pageWidth, t3RowH);
       let xPos = margin;
       doc.setFont('helvetica', 'normal');

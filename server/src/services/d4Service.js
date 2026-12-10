@@ -62,6 +62,13 @@ async function findQualityHeads() {
   ).lean();
 }
 
+/** Returns true when a root cause CAPA was rejected at D3 and kept only as an audit record. */
+function isCapaRejected(c) {
+  return ['frpManagerApproval', 'handlerApproval'].some(
+    (k) => String(c?.[k]?.status || '').toUpperCase() === 'REJECTED',
+  );
+}
+
 /** Backfill rcCategory / rcDescription from RootCause when missing on older CAPAs. */
 async function ensureCapaRootCause(capa) {
   if (!capa) return null;
@@ -328,6 +335,7 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
 
   // If FRP Manager review from Identified Root Cause table
   if (tier === 'FRP_MANAGER') {
+    if (isCapaRejected(capa)) return capa;
     capa.approvalStatus = newStatus;
     capa.frpManagerApproval = {
       status: newStatus,
@@ -345,118 +353,138 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
     });
     if (isApproved) {
       capa.reviewStatus = 'REVIEWED';
-      // Notify Complaint Handler
-      const handlers = await findComplaintHandlers(complaint);
-      const primaryHandlerName = handlers[0]?.name || 'Complaint Handler';
+      await capa.save();
 
-      for (const h of handlers) {
-        await inApp.createNotification({
-          recipient: h._id,
-          complaint: complaint._id,
-          title: 'FRP Manager Approved — Your Turn (Complaint Handler)',
-          message: `FRP Manager (${user.name}) approved root causes for complaint ${complaint.complaintNumber}. It is now your turn to review and approve.`,
-          link: `/complaints/${complaint._id}?tab=D3`,
-        });
-        if (h.email) {
-          await notifications.enqueue({
-            type: 'ROOT_CAUSES_APPROVED',
-            complaint: complaint._id,
-            recipient: h.email,
-            recipientUser: h._id,
-            dedupeKey: `RC_APPROVED_HANDLER:${capa._id}:${h.email}:${Date.now()}`,
-            message: rootCausesApprovedNotice(complaint, {
-              recipientName: h.name,
-              managerName: user.name,
-              handlerName: primaryHandlerName,
-              isHandler: true,
-              count: 1,
-              rootCauses: [capa],
-            }),
-          });
+      // Advance to Handler & notify only once ALL active (non-rejected) root causes are approved
+      const allCapas = await CapaRecord.find({ complaint: complaint._id, deletedAt: null }).lean();
+      const activeCapas = allCapas.filter((c) => !isCapaRejected(c));
+      const allFrpDone =
+        activeCapas.length > 0 &&
+        activeCapas.every((c) => String(c.frpManagerApproval?.status || '').toUpperCase() === 'APPROVED');
+
+      if (allFrpDone) {
+        if ([S.D3_IN_PROGRESS, S.D3_PENDING_APPROVAL, S.D3_REWORK].includes(complaint.status)) {
+          complaint.status = S.D3_APPROVED;
+          complaint.lastActivityAt = now;
+          await complaint.save();
+          await RootCauseAnalysis.updateOne(
+            { complaint: complaint._id },
+            { $set: { status: 'APPROVED', reviewedAt: now, reviewedBy: user._id } }
+          );
         }
-      }
 
-      // Also notify assigned FRP (SOP Point 20.n)
-      if (complaint.frp) {
-        const frpUser = await User.findById(complaint.frp, { _id: 1, email: 1, name: 1 }).lean();
-        if (frpUser) {
+        const rcIds = activeCapas.map((c) => c.rootCause).filter(Boolean);
+        const rcDocs = rcIds.length ? await RootCause.find({ _id: { $in: rcIds } }, { category: 1, description: 1 }).lean() : [];
+        const rcMap = new Map(rcDocs.map((r) => [String(r._id), r]));
+        const enrichedActiveCapas = activeCapas.map((c) => {
+          const rc = rcMap.get(String(c.rootCause));
+          return {
+            ...c,
+            rcCategory: c.rcCategory || rc?.category,
+            rcDescription: c.rcDescription || rc?.description,
+          };
+        });
+
+        // Notify Complaint Handler
+        const handlers = await findComplaintHandlers(complaint);
+        const primaryHandlerName = handlers[0]?.name || 'Complaint Handler';
+
+        for (const h of handlers) {
           await inApp.createNotification({
-            recipient: frpUser._id,
+            recipient: h._id,
             complaint: complaint._id,
-            title: 'Root Causes Approved by FRP Manager',
-            message: `FRP Manager (${user.name}) approved root causes for complaint ${complaint.complaintNumber}. ${primaryHandlerName} (Complaint Handler) will review next.`,
+            title: 'FRP Manager Approved — Your Turn (Complaint Handler)',
+            message: `FRP Manager (${user.name}) approved root causes for complaint ${complaint.complaintNumber}. It is now your turn to review and approve.`,
             link: `/complaints/${complaint._id}?tab=D3`,
           });
-          if (frpUser.email) {
+          if (h.email) {
             await notifications.enqueue({
               type: 'ROOT_CAUSES_APPROVED',
               complaint: complaint._id,
-              recipient: frpUser.email,
-              recipientUser: frpUser._id,
-              dedupeKey: `RC_APPROVED_FRP:${capa._id}:${frpUser.email}:${Date.now()}`,
+              recipient: h.email,
+              recipientUser: h._id,
+              dedupeKey: `RC_APPROVED_HANDLER:${complaint._id}:${enrichedActiveCapas.length}:${h.email}:${Date.now()}`,
               message: rootCausesApprovedNotice(complaint, {
-                recipientName: frpUser.name,
+                recipientName: h.name,
                 managerName: user.name,
                 handlerName: primaryHandlerName,
-                isHandler: false,
-                count: 1,
-                rootCauses: [capa],
+                isHandler: true,
+                count: enrichedActiveCapas.length,
+                rootCauses: enrichedActiveCapas,
               }),
             });
           }
         }
-      }
 
-      // Notify Quality Head(s) that FRP Manager approved Root Causes
-      const qualityHeads = await findQualityHeads();
-      const sentRcEmails = new Set([
-        ...handlers.map((h) => h.email?.toLowerCase()).filter(Boolean),
-      ]);
-      if (complaint.frp) {
-        const frpForEmail = await User.findById(complaint.frp, { email: 1 }).lean();
-        if (frpForEmail?.email) sentRcEmails.add(frpForEmail.email.toLowerCase());
-      }
-      for (const qh of qualityHeads) {
-        await inApp.createNotification({
-          recipient: qh._id,
-          complaint: complaint._id,
-          title: 'All Root Causes Approved by FRP Manager',
-          message: `FRP Manager (${user.name}) approved root causes for complaint ${complaint.complaintNumber}. ${primaryHandlerName} (Complaint Handler) will review next.`,
-          link: `/complaints/${complaint._id}?tab=D3`,
-        });
-        if (qh.email && !sentRcEmails.has(qh.email.toLowerCase())) {
-          await notifications.enqueue({
-            type: 'ROOT_CAUSES_APPROVED',
-            complaint: complaint._id,
-            recipient: qh.email,
-            recipientUser: qh._id,
-            dedupeKey: `RC_APPROVED_QH:${capa._id}:${qh.email}:${Date.now()}`,
-            message: rootCausesApprovedNotice(complaint, {
-              recipientName: qh.name,
-              managerName: user.name,
-              handlerName: primaryHandlerName,
-              isQualityHead: true,
-              count: 1,
-              rootCauses: [capa],
-            }),
-          });
+        // Also notify assigned FRP (SOP Point 20.n)
+        if (complaint.frp) {
+          const frpUser = await User.findById(complaint.frp, { _id: 1, email: 1, name: 1 }).lean();
+          if (frpUser) {
+            await inApp.createNotification({
+              recipient: frpUser._id,
+              complaint: complaint._id,
+              title: 'Root Causes Approved by FRP Manager',
+              message: `FRP Manager (${user.name}) approved root causes for complaint ${complaint.complaintNumber}. ${primaryHandlerName} (Complaint Handler) will review next.`,
+              link: `/complaints/${complaint._id}?tab=D3`,
+            });
+            if (frpUser.email) {
+              await notifications.enqueue({
+                type: 'ROOT_CAUSES_APPROVED',
+                complaint: complaint._id,
+                recipient: frpUser.email,
+                recipientUser: frpUser._id,
+                dedupeKey: `RC_APPROVED_FRP:${complaint._id}:${enrichedActiveCapas.length}:${frpUser.email}:${Date.now()}`,
+                message: rootCausesApprovedNotice(complaint, {
+                  recipientName: frpUser.name,
+                  managerName: user.name,
+                  handlerName: primaryHandlerName,
+                  isHandler: false,
+                  count: enrichedActiveCapas.length,
+                  rootCauses: enrichedActiveCapas,
+                }),
+              });
+            }
+          }
         }
+
+        // Notify Quality Head(s) that FRP Manager approved Root Causes
+        const qualityHeads = await findQualityHeads();
+        const sentRcEmails = new Set([
+          ...handlers.map((h) => h.email?.toLowerCase()).filter(Boolean),
+        ]);
+        if (complaint.frp) {
+          const frpForEmail = await User.findById(complaint.frp, { email: 1 }).lean();
+          if (frpForEmail?.email) sentRcEmails.add(frpForEmail.email.toLowerCase());
+        }
+        for (const qh of qualityHeads) {
+          await inApp.createNotification({
+            recipient: qh._id,
+            complaint: complaint._id,
+            title: 'All Root Causes Approved by FRP Manager',
+            message: `FRP Manager (${user.name}) approved root causes for complaint ${complaint.complaintNumber}. ${primaryHandlerName} (Complaint Handler) will review next.`,
+            link: `/complaints/${complaint._id}?tab=D3`,
+          });
+          if (qh.email && !sentRcEmails.has(qh.email.toLowerCase())) {
+            await notifications.enqueue({
+              type: 'ROOT_CAUSES_APPROVED',
+              complaint: complaint._id,
+              recipient: qh.email,
+              recipientUser: qh._id,
+              dedupeKey: `RC_APPROVED_QH:${complaint._id}:${enrichedActiveCapas.length}:${qh.email}:${Date.now()}`,
+              message: rootCausesApprovedNotice(complaint, {
+                recipientName: qh.name,
+                managerName: user.name,
+                handlerName: primaryHandlerName,
+                isQualityHead: true,
+                count: enrichedActiveCapas.length,
+                rootCauses: enrichedActiveCapas,
+              }),
+            });
+          }
+        }
+        notifications.nudge();
       }
-      // Keep complaint status in sync when FRP Manager approves via the table
-      const allCapas = await CapaRecord.find({ complaint: complaint._id, deletedAt: null }).lean();
-      const allFrpDone = allCapas.length > 0 && allCapas.every((c) =>
-        String(c._id) === String(capa._id) ? true : c.frpManagerApproval?.status === 'APPROVED'
-      );
-      if (allFrpDone && [S.D3_IN_PROGRESS, S.D3_PENDING_APPROVAL, S.D3_REWORK].includes(complaint.status)) {
-        complaint.status = S.D3_APPROVED;
-        complaint.lastActivityAt = now;
-        await complaint.save();
-        await RootCauseAnalysis.updateOne(
-          { complaint: complaint._id },
-          { $set: { status: 'APPROVED', reviewedAt: now, reviewedBy: user._id } }
-        );
-      }
-      notifications.nudge();
+      return capa;
     } else if (isRejected) {
       // Notify FRP to revise (Point 25)
       if (complaint.frp) {
@@ -514,6 +542,7 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
 
   // If Complaint Handler review from Identified Root Cause table (Points 21-23)
   if (tier === 'HANDLER_ROOT_CAUSE') {
+    if (isCapaRejected(capa)) return capa;
     capa.handlerApproval = {
       status: newStatus,
       comments: comments || '',
@@ -563,11 +592,16 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
         }
       }
 
-      // Check if ALL CAPAs now have handler approval -> Advance complaint to D3_APPROVED
+      // Check if ALL active (non-rejected) CAPAs now have handler approval -> Advance complaint to D3_APPROVED
       const allCapas = await CapaRecord.find({ complaint: complaint._id, deletedAt: null });
-      const allDone = allCapas.length > 0 && allCapas.every((c) =>
-        String(c._id) === String(capa._id) ? true : c.handlerApproval?.status === 'APPROVED'
+      const activeCapas = allCapas.filter(
+        (c) => String(c._id) === String(capa._id) || !isCapaRejected(c),
       );
+      const allDone =
+        activeCapas.length > 0 &&
+        activeCapas.every((c) =>
+          String(c._id) === String(capa._id) ? true : c.handlerApproval?.status === 'APPROVED'
+        );
       if (allDone) {
         if (complaint.status !== S.D3_APPROVED && [S.D3_IN_PROGRESS, S.D3_PENDING_APPROVAL, S.D3_REWORK].includes(complaint.status)) {
           complaint.status = S.D3_APPROVED;
@@ -620,14 +654,9 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
         { $set: { status: 'REJECTED', reviewedAt: now, reviewedBy: user._id, rejectionComments: comments || 'Rejected by Complaint Handler' } },
         { returnDocument: 'after' }
       );
-      // Reset FRP Manager approval so revised Fishbone/CAPAs go through FRP Manager -> Handler again after FRP resubmits
-      await CapaRecord.updateMany(
-        { complaint: complaint._id, deletedAt: null, _id: { $ne: capa._id } },
-        { $set: { reviewStatus: 'NOT_SUBMITTED', approvalStatus: 'PENDING', 'frpManagerApproval.status': 'PENDING' } }
-      );
-      capa.reviewStatus = 'NOT_SUBMITTED';
+      // Keep rejected record frozen as REJECTED for audit/PDF and leave previously approved/rejected rows intact
+      capa.reviewStatus = 'REVIEWED';
       capa.approvalStatus = 'REJECTED';
-      capa.frpManagerApproval = { status: 'PENDING', comments: '' };
       await ComplaintStageRecord.create({
         complaint: complaint._id,
         stage: 'D3',
@@ -739,7 +768,13 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
 
   // Once Complaint Handler approves (final 2nd step), automatically advance complaint to D4
   if (normalizedTier === 'HANDLER' && isApproved) {
-    const allCapas = await CapaRecord.find({ complaint: complaint._id, deletedAt: null, capaRequired: { $ne: false } }).lean();
+    const allCapas = await CapaRecord.find({
+      complaint: complaint._id,
+      deletedAt: null,
+      capaRequired: { $ne: false },
+      'frpManagerApproval.status': { $ne: 'REJECTED' },
+      'handlerApproval.status': { $ne: 'REJECTED' },
+    }).lean();
     const allApproved = allCapas.length > 0 && allCapas.every(
       (c) => c.frpImplementationApproval?.status === 'APPROVED' && c.handlerImplementationApproval?.status === 'APPROVED'
     );
@@ -873,8 +908,13 @@ export async function closeCapa(capaId, { effectivenessReview, isClosed }, { use
     notifications.nudge();
   }
 
-  // Check if ALL CAPAs for this complaint are now closed -> Final Complaint Closure (SOP Points 38-39)
-  const allCapas = await CapaRecord.find({ complaint: complaint._id, deletedAt: null });
+  // Check if ALL active (non-rejected) CAPAs for this complaint are now closed -> Final Complaint Closure
+  const allCapas = await CapaRecord.find({
+    complaint: complaint._id,
+    deletedAt: null,
+    'frpManagerApproval.status': { $ne: 'REJECTED' },
+    'handlerApproval.status': { $ne: 'REJECTED' },
+  });
   const allClosed = allCapas.every((c) => c.isClosed);
 
   if (complaint.status !== S.CLOSED && allClosed && allCapas.length > 0) {
@@ -964,7 +1004,12 @@ export async function dispatchMovedToD4Notifications(complaint) {
     }
 
     // 4. Identify Assigned Responsible Persons (RP - e.g. Natraj)
-    const capas = await CapaRecord.find({ complaint: cId, deletedAt: null }).lean();
+    const capas = await CapaRecord.find({
+      complaint: cId,
+      deletedAt: null,
+      'frpManagerApproval.status': { $ne: 'REJECTED' },
+      'handlerApproval.status': { $ne: 'REJECTED' },
+    }).lean();
     for (const capa of capas) {
       if (capa.responsiblePerson) {
         const rp = await User.findById(capa.responsiblePerson, { _id: 1, email: 1, name: 1 }).lean();
