@@ -44,13 +44,6 @@ async function findComplaintHandlers(complaint) {
     if (assigned) return [assigned];
   }
   return User.find(
-    {
-      $or: [
-        { roles: 'quality_coordinator' },
-        { email: /pooja\.v@naturalremedy\.com/i },
-      ],
-      isActive: true,
-    },
     { roles: 'quality_coordinator', isActive: true },
     { _id: 1, email: 1, name: 1 },
   ).lean();
