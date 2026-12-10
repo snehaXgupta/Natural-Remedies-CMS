@@ -477,8 +477,8 @@ export function d3CapaRejected(complaint, capa, rootCause, { recipientName, reje
     ['Complaint Number', number],
     ['Rejected By', rejectedBy || 'Manager'],
     ['Rejected At Stage', `Root Cause Review - ${roleName}`],
-    ['Root Cause Category', rootCause?.category || capa?.rcCategory || '—'],
-    ['Root Cause Description', rootCause?.description || capa?.rcDescription || '—'],
+    ['Root Cause Category', rootCause?.category || capa?.rcCategory || capa?.rootCause?.category || '—'],
+    ['Root Cause Description', rootCause?.description || capa?.rcDescription || capa?.rootCause?.description || '—'],
     ['CAPA Category', capa?.category || 'CA'],
     ['CAPA Description', capa?.description || '—'],
     ['Current Review Status', 'Open'],
@@ -519,7 +519,7 @@ ${button(link, 'View CAPA Record')}
 /**
  * 9. FRP Manager Approves Root Causes -> Sent to FRP & Complaint Handler (SOP Page 13, Step 20.n & 20.o)
  */
-export function rootCausesApprovedNotice(complaint, { recipientName, managerName, handlerName, isHandler = false, count = 1, rootCauses = [] } = {}) {
+export function rootCausesApprovedNotice(complaint, { recipientName, managerName, handlerName, isHandler = false, isQualityHead = false, count = 1, rootCauses = [] } = {}) {
   const number = complaint.complaintNumber;
   const link = capaLink(complaint._id);
 
@@ -588,6 +588,41 @@ ${button(link, 'Review & Approve CAPA')}
     return { subject, text, html };
   }
 
+  if (isQualityHead) {
+    const nextHandler = handlerName || 'Complaint Handler';
+    const subject = `All Root Causes Approved from FRP Manager for - ${number}`;
+    const text = [
+      'All Root Causes Approved',
+      '',
+      `Dear ${recipientName || 'Quality Head'},`,
+      '',
+      `All Root Causes (CAPAs) for complaint ${number} have been successfully approved by ${managerName || 'FRP Manager'}.`,
+      `Total Root Causes Approved: ${count}`,
+      `Complaint Handler (${nextHandler}) will review and approve next.`,
+      '',
+      `View CAPA Record: ${link}`,
+      '',
+      'Best Regards,',
+      'Customer Relationship Management Team',
+      '',
+      AUTO_FOOTNOTE,
+    ].join('\n');
+
+    const html = layout({
+      title: subject,
+      bodyHtml: `<h2 style="font-size:16px;font-weight:700;color:#16a34a;margin:0 0 14px;">All Root Causes Approved</h2>
+<p style="margin:0 0 12px;">Dear ${escapeHtml(recipientName || 'Quality Head')},</p>
+<p style="margin:0 0 8px;">All Root Causes (CAPAs) for complaint <strong>${escapeHtml(number)}</strong> have been successfully approved by</p>
+<p style="margin:0 0 12px;font-weight:700;">${escapeHtml(managerName || 'FRP Manager')}</p>
+<p style="margin:0 0 12px;font-weight:600;">Total Root Causes Approved: ${count}</p>
+${rcTableHtml}
+${button(link, 'View CAPA Record')}
+<p style="margin:14px 0 0;color:#475569;">Next Step: <strong>${escapeHtml(nextHandler)}</strong> (Complaint Handler) will review and approve next before moving to D4.</p>`,
+    });
+
+    return { subject, text, html };
+  }
+
   // 20.n Email to FRP
   const nextHandler = handlerName || 'Complaint Handler';
   const subject = `FRP Manager Approved Your Root Causes - ${number}`;
@@ -637,8 +672,8 @@ export function capaImplementationAssignment(complaint, capa, { rpName } = {}) {
   const details = detailsBlock([
     ['CAPA Number', capaNumber],
     ['Complaint Number', number],
-    ['Root Cause Category', capa?.rcCategory || '—'],
-    ['Root Cause Description', capa?.rcDescription || capa?.description || '—'],
+    ['Root Cause Category', capa?.rcCategory || capa?.rootCause?.category || '—'],
+    ['Root Cause Description', capa?.rcDescription || capa?.rootCause?.description || '—'],
     ['CAPA Category', capa?.category || 'CA'],
     ['CAPA Description', capa?.description || '—'],
   ]);
@@ -703,8 +738,8 @@ export function capaReviewRequired(complaint, capa, { reviewerName, reviewerRole
   const rows = [
     ['CAPA Number', capaNumber],
     ['Complaint Number', number],
-    ['Root Cause Category', capa?.rcCategory || '—'],
-    ['Root Cause Description', capa?.rcDescription || capa?.description || '—'],
+    ['Root Cause Category', capa?.rcCategory || capa?.rootCause?.category || '—'],
+    ['Root Cause Description', capa?.rcDescription || capa?.rootCause?.description || '—'],
     ['CAPA Category', capa?.category || 'CA'],
     ['CAPA Description', capa?.description || '—'],
     ['Implemented By', implementedBy || 'Responsible Person'],
@@ -774,8 +809,8 @@ export function capaImplementationRejected(complaint, capa, { recipientName, rej
     ['Complaint Number', number],
     ['Rejected By', rejectedBy || 'Reviewer'],
     ['Rejected At Stage', stageName],
-    ['Root Cause Category', capa?.rcCategory || '—'],
-    ['Root Cause Description', capa?.rcDescription || '—'],
+    ['Root Cause Category', capa?.rcCategory || capa?.rootCause?.category || '—'],
+    ['Root Cause Description', capa?.rcDescription || capa?.rootCause?.description || '—'],
     ['CAPA Category', capa?.category || 'CA'],
     ['CAPA Description', capa?.description || '—'],
     ['Action Implemented', capa?.actionImplemented || '—'],
@@ -825,7 +860,7 @@ ${tierUpper.includes('QA') ? '<p style="margin:0;font-size:12px;color:#64748b;">
 /**
  * 13. Complaint moves to D4 -> Sent to Handler (with PDF note) & FRP (SOP Page 20, Step 32.q & 32.r)
  */
-export function movedToD4Stage(complaint, { recipientName, frpName, isFrp = false } = {}) {
+export function movedToD4Stage(complaint, { recipientName, frpName, handlerName, isFrp = false, isQualityHead = false } = {}) {
   const number = complaint.complaintNumber;
   const link = complaintLink(complaint._id);
 
@@ -871,6 +906,43 @@ ${details.html}
 ${button(link, 'View Complaint Record')}
 <p style="margin:14px 0 6px;"><strong>Next Steps:</strong> The complaint is now ready to proceed to the Effectiveness review.</p>
 <p style="margin:0;">Thank you,</p>`,
+    });
+
+    return { subject, text, html };
+  }
+
+  if (isQualityHead) {
+    const approverName = handlerName || complaint.coordinator?.name || 'Complaint Handler';
+    const subject = `Complaint ${number} - D3 Completed & Moved to D4 Stage`;
+    const text = [
+      '✓ Complaint Moved to D4 Stage (Choose ERP)',
+      '',
+      `Dear ${recipientName || 'Quality Head'},`,
+      '',
+      `D3 has been completed and Complaint Handler (${approverName}) has approved complaint ${number}. The complaint has now been forwarded to the D4 (Effectiveness Review & Closure) stage.`,
+      '',
+      'Complaint Details:',
+      details.text,
+      '',
+      `Open Complaint & Choose ERP: ${link}`,
+      '',
+      'Action Required: Please open the complaint in D4 and choose the Effectiveness Responsible Person (ERP) so effectiveness review can proceed.',
+      '',
+      'Best Regards,',
+      'Customer Relationship Management Team',
+      '',
+      AUTO_FOOTNOTE,
+    ].join('\n');
+
+    const html = layout({
+      title: subject,
+      bodyHtml: `<h2 style="font-size:16px;font-weight:700;color:#16a34a;margin:0 0 14px;">✓ Complaint Moved to D4 Stage</h2>
+<p style="margin:0 0 12px;">Dear ${escapeHtml(recipientName || 'Quality Head')},</p>
+<p style="margin:0 0 10px;">D3 has been completed and Complaint Handler (<strong>${escapeHtml(approverName)}</strong>) has approved complaint <strong>${escapeHtml(number)}</strong>. It is now forwarded to the <strong>D4 (Effectiveness Review &amp; Closure)</strong> stage.</p>
+<p style="margin:0 0 6px;font-weight:700;color:#1e293b;">Complaint Details:</p>
+${details.html}
+${button(link, 'Open Complaint & Choose ERP')}
+<p style="margin:14px 0 0;font-weight:600;color:#1e293b;">Action Required: Please open the complaint and select the Effectiveness Responsible Person (ERP).</p>`,
     });
 
     return { subject, text, html };
@@ -926,8 +998,8 @@ export function erpAssignment(complaint, capa, { erpName, scheduleType, schedule
   const details = detailsBlock([
     ['CAPA Number', capaNumber],
     ['Complaint Number', number],
-    ['Root Cause Category', capa?.rcCategory || '—'],
-    ['Root Cause Description', capa?.rcDescription || '—'],
+    ['Root Cause Category', capa?.rcCategory || capa?.rootCause?.category || '—'],
+    ['Root Cause Description', capa?.rcDescription || capa?.rootCause?.description || '—'],
     ['CAPA Category', capa?.category || 'CA'],
     ['CAPA Description', capa?.description || '—'],
     ['Action Implemented', capa?.actionImplemented || '—'],
@@ -982,8 +1054,8 @@ export function capaClosedNotice(complaint, capa, { recipientName, frpName, rpNa
     ['CAPA Number', capaNumber],
     ['First Responsible Person', frpName || complaint.frp?.name || '—'],
     ['Responsible Person', rpName || capa?.responsiblePerson?.name || '—'],
-    ['Root Cause Category', capa?.rcCategory || '—'],
-    ['Root Cause Description', capa?.rcDescription || '—'],
+    ['Root Cause Category', capa?.rcCategory || capa?.rootCause?.category || '—'],
+    ['Root Cause Description', capa?.rcDescription || capa?.rootCause?.description || '—'],
     ['CAPA Category', capa?.category || 'CA'],
     ['CAPA Description', capa?.description || '—'],
     ['Action Implemented', capa?.actionImplemented || '—'],
@@ -1025,11 +1097,12 @@ ${button(link, 'View CAPA Record')}
  * 16. Complaint Fully Closed -> Sent to Requester & Handler (SOP Page 23, Step 39)
  * Subject: Complaint [number] Closed
  */
-export function complaintSuccessfullyClosed(complaint, { recipientName, frpName, isHandler = false } = {}) {
+export function complaintSuccessfullyClosed(complaint, { recipientName, frpName, isHandler = false, isQualityHead = false } = {}) {
   const number = complaint.complaintNumber;
   const subject = `Complaint ${number} Closed`;
   const link = complaintLink(complaint._id);
-  const name = recipientName || (isHandler ? complaint.coordinator?.name : complaint.requester?.name) || 'Customer';
+  const attachPdf = Boolean(isHandler || isQualityHead);
+  const name = recipientName || (isQualityHead ? 'Quality Head' : isHandler ? complaint.coordinator?.name : complaint.requester?.name) || 'Customer';
 
   const details = detailsBlock([
     ['Complaint Number', number],
@@ -1045,7 +1118,7 @@ export function complaintSuccessfullyClosed(complaint, { recipientName, frpName,
     `Dear ${name},`,
     '',
     `We are pleased to inform you that the complaint ${number} has been successfully completed and closed upon completion of the D4 stage.`,
-    ...(isHandler ? ['Note: Please find the complaint report PDF attached with this email for your reference.', ''] : ['']),
+    ...(attachPdf ? ['Note: Please find the complaint report PDF attached with this email for your reference.', ''] : ['']),
     'Final Complaint Summary:',
     details.text,
     '',
@@ -1063,7 +1136,7 @@ export function complaintSuccessfullyClosed(complaint, { recipientName, frpName,
     bodyHtml: `<h2 style="font-size:16px;font-weight:700;color:#16a34a;margin:0 0 14px;">✓ Complaint Successfully Closed</h2>
 <p style="margin:0 0 12px;">Dear ${escapeHtml(name)},</p>
 <p style="margin:0 0 10px;">We are pleased to inform you that the complaint <strong>${escapeHtml(number)}</strong> has been successfully completed and closed upon completion of the D4 stage.</p>
-${isHandler ? '<p style="margin:0 0 14px;font-size:12px;color:#475569;"><em>Note: Please find the complaint report PDF attached with this email for your reference.</em></p>' : ''}
+${attachPdf ? '<p style="margin:0 0 14px;font-size:12px;color:#475569;"><em>Note: Please find the complaint report PDF attached with this email for your reference.</em></p>' : ''}
 <p style="margin:0 0 6px;font-weight:700;color:#1e293b;">Final Complaint Summary:</p>
 ${details.html}
 ${button(link, 'View Complaint Record')}

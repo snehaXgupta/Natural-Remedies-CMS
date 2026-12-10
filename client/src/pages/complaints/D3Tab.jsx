@@ -565,27 +565,37 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
     return rc.capas.map((c) => ({ ...c, rootCause: rc }));
   });
   const allCapas = tableRows.filter((r) => !r.isOrphan);
+  const isRowRejected = (c) =>
+    String(c?.frpManagerApproval?.status || '').toUpperCase() === 'REJECTED' ||
+    String(c?.handlerApproval?.status || '').toUpperCase() === 'REJECTED';
+  const activeCapas = allCapas.filter((c) => !isRowRejected(c));
 
   const allFrpApproved =
-    allCapas.length > 0 &&
-    allCapas.every((c) => (c.frpManagerApproval?.status || c.approvalStatus || '').toUpperCase() === 'APPROVED');
+    activeCapas.length > 0 &&
+    activeCapas.every((c) => (c.frpManagerApproval?.status || c.approvalStatus || '').toUpperCase() === 'APPROVED') &&
+    complaint?.status !== 'D3_REWORK';
   const allHandlerApproved =
-    allCapas.length > 0 &&
-    allCapas.every((c) => (c.handlerApproval?.status || '').toUpperCase() === 'APPROVED');
+    activeCapas.length > 0 &&
+    activeCapas.every((c) => (c.handlerApproval?.status || '').toUpperCase() === 'APPROVED') &&
+    complaint?.status !== 'D3_REWORK';
 
   const handleStartEdit = () => {
-    if (!allCapas.length) {
-      notify('No root cause CAPA records available to edit.', 'warn');
+    if (!activeCapas.length) {
+      notify('No active non-rejected CAPA records to review. Add a new root cause first.', 'warn');
       return;
     }
 
     if (!allFrpApproved) {
       // Step 1: FRP Manager Approval is pending
+      if (complaint?.status === 'D3_REWORK' && activeCapas.every((c) => (c.frpManagerApproval?.status || '').toUpperCase() === 'APPROVED')) {
+        notify('Rejected root cause(s) returned to FRP. Waiting for FRP to add replacement root cause(s) and resubmit.', 'warn');
+        return;
+      }
       if (isFrpManager) {
         setEditMode('FRP_MANAGER');
         const sMap = {};
         const cMap = {};
-        for (const capa of allCapas) {
+        for (const capa of activeCapas) {
           const currentStatus = capa.frpManagerApproval?.status || capa.approvalStatus || 'PENDING';
           sMap[capa._id] = currentStatus.toUpperCase() === 'APPROVED' ? 'Approved' : currentStatus.toUpperCase() === 'REJECTED' ? 'Rejected' : 'Pending';
           cMap[capa._id] = capa.frpManagerApproval?.comments || capa.comments || '';
@@ -597,12 +607,12 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
         notify('FRP Manager must review and approve root causes first before Complaint Handler review.', 'warn');
       }
     } else {
-      // Step 2: FRP Manager has approved. Now Complaint Handler Review
+      // Step 2: FRP Manager has approved all active root causes. Now Complaint Handler Review
       if (isHandler) {
         setEditMode('HANDLER');
         const sMap = {};
         const cMap = {};
-        for (const capa of allCapas) {
+        for (const capa of activeCapas) {
           const currentStatus = capa.handlerApproval?.status || 'PENDING';
           sMap[capa._id] = currentStatus.toUpperCase() === 'APPROVED' ? 'Approved' : currentStatus.toUpperCase() === 'REJECTED' ? 'Rejected' : 'Pending';
           cMap[capa._id] = capa.handlerApproval?.comments || '';
@@ -787,32 +797,53 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
   const handleSaveAllStatuses = async () => {
     setSavingStatus(true);
     try {
+      const rank = { APPROVED: 0, PENDING: 1, REJECTED: 2 };
       if (editMode === 'FRP_MANAGER') {
-        for (const capa of allCapas) {
-          const currentStatus = capa.frpManagerApproval?.status || capa.approvalStatus || 'PENDING';
-          const defaultStatus = currentStatus.toUpperCase() === 'APPROVED' ? 'Approved' : currentStatus.toUpperCase() === 'REJECTED' ? 'Rejected' : 'Pending';
-          const status = statusEdits[capa._id] ?? defaultStatus;
-          const comments = commentsEdits[capa._id] ?? (capa.frpManagerApproval?.comments || capa.comments || '');
+        const items = activeCapas
+          .map((capa) => {
+            const currentStatus = (capa.frpManagerApproval?.status || capa.approvalStatus || 'PENDING').toUpperCase();
+            const defaultStatus = currentStatus === 'APPROVED' ? 'Approved' : currentStatus === 'REJECTED' ? 'Rejected' : 'Pending';
+            const status = statusEdits[capa._id] ?? defaultStatus;
+            const decision = status.toUpperCase();
+            const prevComments = capa.frpManagerApproval?.comments || capa.comments || '';
+            const comments = commentsEdits[capa._id] ?? prevComments;
+            return { capa, currentStatus, prevComments, decision, comments };
+          })
+          .filter((x) => !(x.currentStatus === x.decision && x.prevComments === x.comments))
+          .sort((a, b) => (rank[a.decision] ?? 1) - (rank[b.decision] ?? 1));
+
+        for (const { capa, decision, comments } of items) {
           await complaintApi.decideImplementationApproval(complaintId, capa._id, {
             tier: 'FRP_MANAGER',
-            decision: status.toUpperCase(),
+            decision,
             comments: comments || undefined,
           });
         }
-        notify('FRP Manager review saved and submitted to Complaint Handler.');
+        const hasReject = items.some((x) => x.decision === 'REJECTED');
+        notify(hasReject ? 'Rejected root cause(s) returned to FRP; rejected history preserved.' : 'FRP Manager review saved and submitted to Complaint Handler.');
       } else {
-        for (const capa of allCapas) {
-          const currentStatus = capa.handlerApproval?.status || 'PENDING';
-          const defaultStatus = currentStatus.toUpperCase() === 'APPROVED' ? 'Approved' : currentStatus.toUpperCase() === 'REJECTED' ? 'Rejected' : 'Pending';
-          const status = handlerStatusEdits[capa._id] ?? defaultStatus;
-          const comments = handlerCommentsEdits[capa._id] ?? (capa.handlerApproval?.comments || '');
+        const items = activeCapas
+          .map((capa) => {
+            const currentStatus = (capa.handlerApproval?.status || 'PENDING').toUpperCase();
+            const defaultStatus = currentStatus === 'APPROVED' ? 'Approved' : currentStatus === 'REJECTED' ? 'Rejected' : 'Pending';
+            const status = handlerStatusEdits[capa._id] ?? defaultStatus;
+            const decision = status.toUpperCase();
+            const prevComments = capa.handlerApproval?.comments || '';
+            const comments = handlerCommentsEdits[capa._id] ?? prevComments;
+            return { capa, currentStatus, prevComments, decision, comments };
+          })
+          .filter((x) => !(x.currentStatus === x.decision && x.prevComments === x.comments))
+          .sort((a, b) => (rank[a.decision] ?? 1) - (rank[b.decision] ?? 1));
+
+        for (const { capa, decision, comments } of items) {
           await complaintApi.decideImplementationApproval(complaintId, capa._id, {
             tier: 'HANDLER_ROOT_CAUSE',
-            decision: status.toUpperCase(),
+            decision,
             comments: comments || undefined,
           });
         }
-        notify('Complaint Handler review saved. Responsible Person assigned & notified.');
+        const hasReject = items.some((x) => x.decision === 'REJECTED');
+        notify(hasReject ? 'Rejected root cause(s) returned to FRP; rejected history preserved.' : 'Complaint Handler review saved. Responsible Person assigned & notified.');
       }
       setIsEditingTable(false);
       onChanged?.();
@@ -852,7 +883,7 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
             </>
           ) : (
             <>
-              {(isFrpManager || isHandler) && allCapas.length > 0 && (
+              {(isFrpManager || isHandler) && activeCapas.length > 0 && (
                 <button
                   type="button"
                   onClick={handleStartEdit}
@@ -977,25 +1008,26 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
 
                 const frpComment = capa.frpManagerApproval?.comments || capa.comments || '';
                 const handlerComment = capa.handlerApproval?.comments || '';
+                const isRejectedRow = isRowRejected(capa);
 
                 return (
-                  <tr key={capa._id} className="hover:bg-slate-50/50">
-                    <td className="px-3 py-2 font-medium text-slate-800">{rc.category}</td>
-                    <td className="px-3 py-2 text-slate-700 max-w-xs">{rc.description}</td>
-                    <td className="px-3 py-2 text-center text-slate-800">
+                  <tr key={capa._id} className={isRejectedRow ? 'bg-slate-100/90 text-slate-400' : 'hover:bg-slate-50/50'}>
+                    <td className={`px-3 py-2 font-medium ${isRejectedRow ? 'text-slate-400' : 'text-slate-800'}`}>{rc.category}</td>
+                    <td className={`px-3 py-2 max-w-xs ${isRejectedRow ? 'text-slate-400' : 'text-slate-700'}`}>{rc.description}</td>
+                    <td className={`px-3 py-2 text-center ${isRejectedRow ? 'text-slate-400' : 'text-slate-800'}`}>
                       {capa.capaRequired ? '✓' : '—'}
                     </td>
-                    <td className="px-3 py-2 font-semibold text-slate-800">{capa.category || 'CA'}</td>
-                    <td className="px-3 py-2 text-slate-700 max-w-xs">{capa.description || rc.description}</td>
-                    <td className="px-3 py-2 text-slate-800">
+                    <td className={`px-3 py-2 font-semibold ${isRejectedRow ? 'text-slate-400' : 'text-slate-800'}`}>{capa.category || 'CA'}</td>
+                    <td className={`px-3 py-2 max-w-xs ${isRejectedRow ? 'text-slate-400' : 'text-slate-700'}`}>{capa.description || rc.description}</td>
+                    <td className={`px-3 py-2 ${isRejectedRow ? 'text-slate-400' : 'text-slate-800'}`}>
                       {capa.responsiblePerson?.name || 'Unassigned'}
                     </td>
-                    <td className="px-3 py-2 text-slate-800 whitespace-nowrap">
+                    <td className={`px-3 py-2 whitespace-nowrap ${isRejectedRow ? 'text-slate-400' : 'text-slate-800'}`}>
                       {capa.targetDate ? formatDate(capa.targetDate) : '—'}
                     </td>
                     {/* FRP Manager Status */}
                     <td className="px-3 py-2">
-                      {isEditingTable && editMode === 'FRP_MANAGER' ? (
+                      {!isRejectedRow && isEditingTable && editMode === 'FRP_MANAGER' ? (
                         <select
                           value={frpStatusVal}
                           onChange={(e) => setStatusEdits((prev) => ({ ...prev, [capa._id]: e.target.value }))}
@@ -1007,7 +1039,9 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
                         </select>
                       ) : (
                         <span className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold ${
-                          frpStatusVal === 'Approved' ? 'bg-green-100 text-green-700' : frpStatusVal === 'Rejected' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'
+                          isRejectedRow
+                            ? (frpStatusVal === 'Rejected' ? 'bg-slate-200 text-slate-600' : 'bg-slate-200 text-slate-500')
+                            : frpStatusVal === 'Approved' ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'
                         }`}>
                           {frpStatusVal}
                         </span>
@@ -1016,7 +1050,7 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
 
                     {/* Complaint Handler Status */}
                     <td className="px-3 py-2">
-                      {isEditingTable && editMode === 'HANDLER' ? (
+                      {!isRejectedRow && isEditingTable && editMode === 'HANDLER' ? (
                         <select
                           value={handlerStatusVal}
                           onChange={(e) => setHandlerStatusEdits((prev) => ({ ...prev, [capa._id]: e.target.value }))}
@@ -1028,16 +1062,18 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
                         </select>
                       ) : (
                         <span className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold ${
-                          handlerStatusVal === 'Approved' ? 'bg-green-100 text-green-700' : handlerStatusVal === 'Rejected' ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-600'
+                          isRejectedRow
+                            ? (handlerStatusVal === 'Rejected' ? 'bg-slate-200 text-slate-600' : 'bg-slate-200 text-slate-400')
+                            : handlerStatusVal === 'Approved' ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-600'
                         }`}>
-                          {handlerStatusVal}
+                          {isRejectedRow && handlerStatusVal === 'Pending' ? 'Skipped' : handlerStatusVal}
                         </span>
                       )}
                     </td>
 
                     {/* Comments */}
                     <td className="px-3 py-2">
-                      {isEditingTable ? (
+                      {!isRejectedRow && isEditingTable ? (
                         <input
                           type="text"
                           value={
@@ -1074,7 +1110,7 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
                     </td>
                     <td className="px-3 py-2 text-center whitespace-nowrap">
                       <div className="flex items-center justify-center gap-1.5">
-                        {canEdit && (
+                        {canEdit && !isRejectedRow && (
                           <button
                             type="button"
                             onClick={() => handleDeleteRootCause(rc._id, rc.description)}
@@ -1385,7 +1421,7 @@ function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, on
 
 /* ---------------- CAPA Implementation & Multi-Tier Approval (PDF Pages 14-19) ---------------- */
 
-function CapaImplementationSection({ complaint, d3, onReload, onChanged, onStartD4, isImplApproved }) {
+function CapaImplementationSection({ complaint, d3, onReload, onChanged, isImplApproved }) {
   const { user } = useAuth();
   const notify = useToast();
   const [editingId, setEditingId] = useState(null);
@@ -1400,9 +1436,11 @@ function CapaImplementationSection({ complaint, d3, onReload, onChanged, onStart
   const capas = (d3.rootCauses || []).flatMap((r) => r.capas || r.capaRecords || []);
   if (capas.length === 0) return null;
 
-  // Only display CAPAs approved by Complaint Handler (SOP Point 32)
+  // Only display non-rejected CAPAs approved by Complaint Handler (SOP Point 32)
   const approvedCapas = capas.filter(
-    (c) => (c.handlerApproval?.status || '').toUpperCase() === 'APPROVED'
+    (c) =>
+      (c.handlerApproval?.status || '').toUpperCase() === 'APPROVED' &&
+      (c.frpManagerApproval?.status || '').toUpperCase() !== 'REJECTED',
   );
 
   if (approvedCapas.length === 0) return null;
@@ -1592,15 +1630,8 @@ function CapaImplementationSection({ complaint, d3, onReload, onChanged, onStart
         </table>
       </div>
 
-      {/* Proceed to D4 Action Bar — visible ONLY to the assigned Responsible Person */}
-      {(() => {
-        const isAssignedRp = Boolean(
-          user &&
-          approvedCapas.some(
-            (c) => String(c.responsiblePerson?._id || c.responsiblePerson) === String(user._id)
-          )
-        );
-        if (!isAssignedRp || complaint.stage !== 'D3' || !onStartD4) return null;
+      {/* Automatic D4 Status Notice (no manual Proceed to D4 click needed) */}
+      {complaint.stage === 'D3' && (() => {
         const missingDetails = approvedCapas
           .filter((c) => c.capaRequired !== false)
           .map((c) => {
@@ -1611,36 +1642,22 @@ function CapaImplementationSection({ complaint, d3, onReload, onChanged, onStart
           })
           .filter(Boolean);
         return (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded border border-slate-200 bg-slate-50 px-4 py-3">
-            <div className="text-xs text-slate-700">
-              {isImplApproved ? (
-                <span className="font-semibold text-emerald-700">
-                  All CAPA implementations are approved. Ready to forward this complaint to D4 Effectiveness Review.
-                </span>
-              ) : (
-                <span>
-                  Complete <strong>Action Implemented</strong> and check <strong>Forward for Review</strong> above.{' '}
-                  <strong>Proceed to D4</strong> unlocks once FRP and Complaint Handler approve.
-                  {missingDetails.length > 0 && (
-                    <span className="block mt-1 text-[11px] text-amber-700 font-medium">
-                      Still pending: {missingDetails.join(' · ')}
-                    </span>
-                  )}
-                </span>
-              )}
-            </div>
-            <button
-              type="button"
-              disabled={!isImplApproved}
-              onClick={onStartD4}
-              className={`rounded px-4 py-1.5 text-xs font-bold shadow-xs transition-colors flex items-center gap-1.5 ${
-                isImplApproved
-                  ? 'bg-[#0176d3] text-white hover:bg-[#015ba5] cursor-pointer'
-                  : 'bg-slate-200 text-slate-500 cursor-not-allowed'
-              }`}
-            >
-              Proceed to D4 &rarr;
-            </button>
+          <div className="mt-3 rounded border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-700">
+            {isImplApproved ? (
+              <span className="font-semibold text-emerald-700">
+                All CAPA implementations are approved by FRP and Complaint Handler. Moving complaint to D4 Effectiveness Review.
+              </span>
+            ) : (
+              <span>
+                Complete <strong>Action Implemented</strong> and check <strong>Forward for Review</strong> above.{' '}
+                Once <strong>FRP</strong> and <strong>Complaint Handler</strong> approve, the complaint automatically moves to <strong>D4 Effectiveness Review</strong>.
+                {missingDetails.length > 0 && (
+                  <span className="block mt-1 text-[11px] text-amber-700 font-medium">
+                    Still pending: {missingDetails.join(' · ')}
+                  </span>
+                )}
+              </span>
+            )}
           </div>
         );
       })()}
@@ -1786,14 +1803,22 @@ export function D3Tab({ complaint, review, refreshKey, editTrigger = 0, onChange
   }, [d3?.capas, d3?.rootCauses]);
 
   const isHandlerApproved = useMemo(() => {
-    if (!allCapas.length) return false;
-    return allCapas.every(
-      (c) => (c.handlerApproval?.status || '').toUpperCase() === 'APPROVED'
+    const active = allCapas.filter(
+      (c) =>
+        (c.frpManagerApproval?.status || '').toUpperCase() !== 'REJECTED' &&
+        (c.handlerApproval?.status || '').toUpperCase() !== 'REJECTED',
     );
+    if (!active.length) return false;
+    return active.every((c) => (c.handlerApproval?.status || '').toUpperCase() === 'APPROVED');
   }, [allCapas]);
 
   const isImplApproved = useMemo(() => {
-    const required = allCapas.filter((c) => c.capaRequired !== false);
+    const required = allCapas.filter(
+      (c) =>
+        c.capaRequired !== false &&
+        (c.frpManagerApproval?.status || '').toUpperCase() !== 'REJECTED' &&
+        (c.handlerApproval?.status || '').toUpperCase() !== 'REJECTED',
+    );
     if (!required.length) return isHandlerApproved;
     return required.every(
       (c) =>
@@ -1927,7 +1952,6 @@ export function D3Tab({ complaint, review, refreshKey, editTrigger = 0, onChange
         onReject={onReject}
         canReview={user?.roles?.includes('reviewer') || user?.roles?.includes('admin') || /narayan/i.test(user?.name || '')}
         isHandlerApproved={isHandlerApproved}
-        onStartD4={isImplApproved && isAnyAssignedRp ? onStartD4 : null}
       />
       {!canEdit && (
         <p className="flex items-center gap-1.5 text-xs text-slate-500"><Lock className="h-3.5 w-3.5" aria-hidden />
@@ -1977,7 +2001,6 @@ export function D3Tab({ complaint, review, refreshKey, editTrigger = 0, onChange
               d3={d3}
               onReload={load}
               onChanged={onChanged}
-              onStartD4={onStartD4}
               isImplApproved={isImplApproved}
             />
           )}

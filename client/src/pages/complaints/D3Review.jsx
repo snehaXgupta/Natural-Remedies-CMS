@@ -182,17 +182,8 @@ export function ReviewBanner({ complaint, review, latestRejection, onApprove, on
       <div className="rounded border border-emerald-300 bg-emerald-50/70 p-3.5 shadow-2xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <p className="font-bold text-emerald-800 text-xs sm:text-sm">Analysis approved{review.version > 1 ? ` (version ${review.version})` : ''}</p>
-          <p className="text-xs text-slate-700 mt-0.5">The root causes and CAPA plan are officially approved. You can now proceed to D4 Effectiveness Review.</p>
+          <p className="text-xs text-slate-700 mt-0.5">The root causes and CAPA plan are officially approved. Complete CAPA Implementation below — once FRP and Complaint Handler approve, the complaint automatically moves to D4.</p>
         </div>
-        {onStartD4 && (
-          <button
-            type="button"
-            onClick={onStartD4}
-            className="px-3.5 py-1.5 rounded bg-[#0176d3] hover:bg-blue-700 text-white font-bold text-xs shadow-xs transition-colors shrink-0 flex items-center gap-1"
-          >
-            Proceed to D4 Stage &rarr;
-          </button>
-        )}
       </div>
     );
   }
