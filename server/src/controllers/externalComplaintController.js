@@ -2,7 +2,7 @@ import path from 'node:path';
 import logger from '../config/logger.js';
 import { createComplaint } from '../services/complaintService.js';
 import { storeSystemAttachments } from '../services/attachmentService.js';
-import { Complaint } from '../models/index.js';
+import { Complaint, LookupValue } from '../models/index.js';
 
 const VALID_SBUS = [
   'AHP - Rumicare',
@@ -232,8 +232,16 @@ export async function captureComplaintWebhook(req, res) {
     const productName = (data.productName || '').trim();
     const batchNumber = (data.batchNumber || '').trim();
 
-    // 1. SBU Validation (matches Salesforce Apex error message exactly)
-    if (!sbu || !VALID_SBUS.includes(sbu)) {
+    // 1. SBU Validation (accept normalized Rumicare variants + active DB lookup values)
+    const normalizeSbu = (v) => String(v || '').replace(/[–—-]/g, '-').replace(/\s+/g, ' ').trim().toLowerCase();
+    const sbuNorm = normalizeSbu(sbu);
+    const activeSbus = await LookupValue.find({ list: 'sbu', active: true }, { value: 1 }).lean();
+    const isValidSbu =
+      Boolean(sbu) && (
+        VALID_SBUS.some((v) => normalizeSbu(v) === sbuNorm) ||
+        activeSbus.some((v) => normalizeSbu(v.value) === sbuNorm)
+      );
+    if (!isValidSbu) {
       return res.status(400).json([
         {
           status: 'Failed',
@@ -388,10 +396,10 @@ export async function syncMediaWebhook(req, res) {
     let complaint = null;
 
     if (complaintRef) {
-      if (/^CMP-\d{4}-\d{4}$/.test(complaintRef)) {
-        complaint = await Complaint.findOne({ complaintNumber: complaintRef });
-      } else if (/^[0-9a-fA-F]{24}$/.test(complaintRef)) {
+      if (/^[0-9a-fA-F]{24}$/.test(complaintRef)) {
         complaint = await Complaint.findById(complaintRef);
+      } else {
+        complaint = await Complaint.findOne({ complaintNumber: complaintRef });
       }
     }
 
