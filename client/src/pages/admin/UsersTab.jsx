@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Plus, Search, Copy, Trash2, RotateCcw } from 'lucide-react';
+import { Plus, Search, Copy, Trash2, RotateCcw, Download } from 'lucide-react';
 import { userApi, adminApi } from '../../api/endpoints.js';
 import { readError } from '../../api/client.js';
 import { useAuth } from '../../auth/AuthContext.jsx';
 import { useAsync, useDebounced } from '../../lib/useAsync.js';
 import { formatDateTime } from '../../lib/format.js';
+import { buildXlsxBlob } from '../../utils/excelExport.js';
 import { Button } from '../../components/Button.jsx';
 import { Badge } from '../../components/Badge.jsx';
 import { Field } from '../../components/Field.jsx';
@@ -289,6 +290,76 @@ export function UsersTab({ rolesVersion = 0 }) {
 
   const isSelf = editing && editing !== 'new' && editing._id === me._id;
 
+  const exportUsers = async () => {
+    setBusy('export');
+    try {
+      const allUsers = [];
+      let page = 1;
+      let totalPages = 1;
+      do {
+        const res = await userApi.list({
+          search: search || undefined,
+          role: filters.role || undefined,
+          status: filters.status,
+          page,
+          limit: 100,
+        });
+        allUsers.push(...(res.data || []));
+        totalPages = res.meta?.totalPages || 1;
+        page += 1;
+      } while (page <= totalPages);
+
+      if (allUsers.length === 0) {
+        notify('No users to export.', 'warn');
+        return;
+      }
+
+      const cols = [
+        { id: 'name', label: 'Name' },
+        { id: 'email', label: 'Email' },
+        { id: 'employeeId', label: 'Employee ID' },
+        { id: 'department', label: 'Department' },
+        { id: 'phone', label: 'Mobile Number' },
+        { id: 'manager', label: 'Manager' },
+        { id: 'roles', label: 'Roles' },
+        { id: 'status', label: 'Status' },
+        { id: 'lastLogin', label: 'Last sign-in' },
+      ];
+
+      const rows = allUsers.map((u) => ({
+        name: u.name || '',
+        email: u.email || '',
+        employeeId: u.employeeId || '—',
+        department: u.department?.name || '—',
+        phone: u.phone || '—',
+        manager: u.manager?.name || '—',
+        roles: (u.roles || []).map((r) => roleName(r)).join(', ') || '—',
+        status: !u.isActive ? 'Deactivated' : u.mustChangePassword ? 'Password not set' : 'Active',
+        lastLogin: u.lastLoginAt ? formatDateTime(u.lastLoginAt) : 'Never',
+      }));
+
+      const blob = buildXlsxBlob({
+        reportName: 'User Master',
+        isFormatted: false,
+        cols,
+        rows,
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `users-export-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      notify(`Exported ${allUsers.length} user(s) to Excel.`);
+    } catch (err) {
+      notify(readError(err).message, 'bad');
+    } finally {
+      setBusy(null);
+    }
+  };
+
   return (
     <div className="panel">
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
@@ -314,6 +385,9 @@ export function UsersTab({ rolesVersion = 0 }) {
           <option value="all">All</option>
         </select>
         <Button variant="primary" icon={Plus} onClick={openNew}>Add user</Button>
+        <Button variant="secondary" icon={Download} loading={busy === 'export'} onClick={exportUsers}>
+          Export
+        </Button>
       </div>
 
       {list.loading && !list.data ? (

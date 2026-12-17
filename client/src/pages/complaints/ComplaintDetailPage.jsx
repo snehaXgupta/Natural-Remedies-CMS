@@ -879,9 +879,9 @@ export function ComplaintDetailPage() {
 
   const handleSubmitApproval = () => {
     if (c.stage === 'D3') {
-      if (['D3_IN_PROGRESS', 'D3_REWORK'].includes(c.status) && canEditD3) {
+      if (['D3_IN_PROGRESS', 'D3_REWORK'].includes(c.status) && detail.can?.editD3) {
         setSubmitting(true);
-      } else if (c.status === 'D3_PENDING_APPROVAL' && canReview) {
+      } else if (c.status === 'D3_PENDING_APPROVAL' && detail.can?.reviewD3) {
         setDeciding('approve');
       } else {
         notify(`Current status: ${c.statusLabel || c.status}`);
@@ -1282,6 +1282,7 @@ export function ComplaintDetailPage() {
                 <D3Tab
                   complaint={c}
                   review={detail.review}
+                  canReview={Boolean(detail.can?.reviewD3)}
                   refreshKey={historyKey}
                   editTrigger={editD3Trigger}
                   onChanged={() => {

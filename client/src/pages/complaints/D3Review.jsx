@@ -15,9 +15,7 @@ import { FishboneDiagram } from './FishboneDiagram.jsx';
 
 export function SubmitD3Modal({ open, complaint, resubmit, onClose, onDone, onPreviewReport }) {
   const [ready, setReady] = useState(null);
-  const [reviewers, setReviewers] = useState([]);
   const [mappedManager, setMappedManager] = useState(null);
-  const [reviewerId, setReviewerId] = useState('');
   const [remarks, setRemarks] = useState('');
   const [errors, setErrors] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -29,19 +27,11 @@ export function SubmitD3Modal({ open, complaint, resubmit, onClose, onDone, onPr
     setErrors(null);
     setRemarks('');
     setReady(null);
-    Promise.all([d3Api.readiness(complaint._id), d3Api.reviewerCandidates()])
-      .then(([r, c]) => {
+    setMappedManager(null);
+    d3Api.readiness(complaint._id)
+      .then((r) => {
         setReady(r.data.issues);
-        setReviewers(c.data);
-        const mapped = r.data.frpManager;
-        if (mapped) {
-          setMappedManager(mapped);
-          setReviewerId(mapped._id);
-        } else if (c.data?.length === 1) {
-          setReviewerId(c.data[0]._id);
-        } else {
-          setReviewerId('');
-        }
+        setMappedManager(r.data.frpManager || null);
       })
       .catch((err) => setErrors([readError(err).message]));
   }, [open, complaint._id]);
@@ -50,8 +40,8 @@ export function SubmitD3Modal({ open, complaint, resubmit, onClose, onDone, onPr
     setBusy(true);
     setErrors(null);
     try {
-      const res = await d3Api.submit(complaint._id, { reviewerId, remarks: remarks || undefined, idempotencyKey: key.current });
-      onDone(res.data, reviewers.find((r) => r._id === reviewerId)?.name);
+      const res = await d3Api.submit(complaint._id, { remarks: remarks || undefined, idempotencyKey: key.current });
+      onDone(res.data, mappedManager?.name || res.data?.review?.reviewer?.name || 'FRP Manager');
     } catch (err) {
       const details = err.response?.data?.error?.details;
       setErrors(details?.length ? details.map((d) => d.message) : [readError(err).message]);
@@ -73,7 +63,7 @@ export function SubmitD3Modal({ open, complaint, resubmit, onClose, onDone, onPr
               Generate / Preview PDF
             </Button>
           )}
-          <Button variant="primary" icon={Send} loading={busy} disabled={!ready || blocked || (!reviewerId && !mappedManager)} onClick={submit}>
+          <Button variant="primary" icon={Send} loading={busy} disabled={!ready || blocked || !mappedManager} onClick={submit}>
             {resubmit ? 'Resubmit' : 'Submit'}
           </Button>
         </>
@@ -91,24 +81,20 @@ export function SubmitD3Modal({ open, complaint, resubmit, onClose, onDone, onPr
       ) : ready ? (
         <div className="space-y-4">
           <p className="flex items-center gap-2 text-ok">✓ The analysis has everything needed for review.</p>
-          <Field label="Reviewer (FRP Manager)" required hint="The reviewer who will approve or reject this analysis.">
-            {(p) => {
-              const options = mappedManager && !reviewers.some((r) => String(r._id) === String(mappedManager._id))
-                ? [mappedManager, ...reviewers]
-                : reviewers;
-              return (
-                <select {...p} className="field-input" value={reviewerId} onChange={(e) => setReviewerId(e.target.value)}>
-                  <option value="">Select a reviewer</option>
-                  {options.map((r) => (
-                    <option key={r._id} value={r._id}>
-                      {r.name}{r.email ? ` (${r.email})` : ''}{r.designation ? ` — ${r.designation}` : ''}
-                    </option>
-                  ))}
-                </select>
-              );
-            }}
-          </Field>
-          {reviewers.length === 0 && <p className="text-sm text-bad">No active user can review D3. An administrator needs to give someone the Reviewer role.</p>}
+          {mappedManager ? (
+            <div className="rounded border border-line bg-page/70 px-3.5 py-2.5 text-sm">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">Auto-Assigned FRP Manager</p>
+              <p className="mt-0.5 font-medium text-ink">
+                {mappedManager.name}
+                {mappedManager.designation ? ` (${mappedManager.designation})` : ''}
+              </p>
+              {mappedManager.email && <p className="text-xs text-ink-muted">{mappedManager.email}</p>}
+            </div>
+          ) : (
+            <p className="rounded border border-bad/20 bg-bad-soft px-3 py-2 text-sm text-bad">
+              No Reporting Manager is assigned to this FRP. An administrator needs to assign a Reporting Manager in Users & Roles.
+            </p>
+          )}
           <Field label={resubmit ? 'What changed since the rejection' : 'Remarks for the reviewer'} hint="Optional, but helps the reviewer.">
             {(p) => <textarea {...p} rows={3} maxLength={2000} className="field-input" value={remarks} onChange={(e) => setRemarks(e.target.value)} />}
           </Field>

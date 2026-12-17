@@ -474,20 +474,16 @@ function CapaModal({ open, initial, people, onClose, onSave }) {
   );
 }
 
-function RootCauses({ complaintId, complaint, d3, setData, canEdit, onReload, onChanged, onSubmitForApproval }) {
+function RootCauses({ complaintId, complaint, review, d3, setData, canEdit, onReload, onChanged, onSubmitForApproval }) {
   const { user } = useAuth();
 
-  // FRP Manager role check
-  // FRP Manager role check (Reviewer / QA Head / Admin)
+  // FRP Manager role check (auto-mapped Reporting Manager / active Reviewer / Admin)
   const isFrpManager = Boolean(
     user && (
-      user.roles?.includes('reviewer') ||
       user.roles?.includes('admin') ||
-      (complaint?.reviewer && String(complaint.reviewer._id || complaint.reviewer) === String(user._id)) ||
       (d3?.frpManager && String(d3.frpManager._id) === String(user._id)) ||
-      user.designation?.toLowerCase().includes('qa head') ||
-      user.designation?.toLowerCase().includes('frp manager') ||
-      user.designation?.toLowerCase().includes('manager')
+      (review?.reviewer && String(review.reviewer._id || review.reviewer) === String(user._id)) ||
+      (complaint?.reviewer && String(complaint.reviewer._id || complaint.reviewer) === String(user._id))
     )
   );
 
@@ -1732,7 +1728,7 @@ function CapaImplementationSection({ complaint, d3, onReload, onChanged, isImplA
 
 /* ---------------- Tab ---------------- */
 
-export function D3Tab({ complaint, review, refreshKey, editTrigger = 0, onChanged, onApprove, onReject, onSubmitForApproval, onStartD4 }) {
+export function D3Tab({ complaint, review, canReview = false, refreshKey, editTrigger = 0, onChanged, onApprove, onReject, onSubmitForApproval, onStartD4 }) {
   const { user } = useAuth();
   const [latestRejection, setLatestRejection] = useState(null);
   const [activeStage, setActiveStage] = useState('--None--');
@@ -1947,7 +1943,12 @@ export function D3Tab({ complaint, review, refreshKey, editTrigger = 0, onChange
         latestRejection={latestRejection}
         onApprove={onApprove}
         onReject={onReject}
-        canReview={user?.roles?.includes('reviewer') || user?.roles?.includes('admin')}
+        canReview={Boolean(
+          canReview ||
+          user?.roles?.includes('admin') ||
+          (d3?.frpManager && String(d3.frpManager._id) === String(user?._id)) ||
+          (review?.reviewer && String(review.reviewer._id || review.reviewer) === String(user?._id))
+        )}
         isHandlerApproved={isHandlerApproved}
       />
       {!canEdit && (
@@ -1990,7 +1991,7 @@ export function D3Tab({ complaint, review, refreshKey, editTrigger = 0, onChange
       {/* Root Causes & CAPA Stage Component - visible below Fishbone & Why-Why (PDF Page 10-14) */}
       {(activeStage === 'Fishbone' || activeStage === 'Why-Why') && (
         <>
-          <RootCauses complaintId={complaint._id} complaint={complaint} d3={d3} setData={setData} canEdit={canEdit} onReload={load} onChanged={onChanged} onSubmitForApproval={onSubmitForApproval} />
+          <RootCauses complaintId={complaint._id} complaint={complaint} review={review} d3={d3} setData={setData} canEdit={canEdit} onReload={load} onChanged={onChanged} onSubmitForApproval={onSubmitForApproval} />
           {/* V. CAPA Implementation - only visible after Complaint Handler has approved all CAPAs */}
           {isHandlerApproved && (
             <CapaImplementationSection

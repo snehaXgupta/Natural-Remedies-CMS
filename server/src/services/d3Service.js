@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { Complaint, RootCauseAnalysis, FishboneCause, RootCause, CapaRecord, User, FISHBONE_CATEGORIES } from '../models/index.js';
+import { Complaint, ComplaintAssignment, RootCauseAnalysis, FishboneCause, RootCause, CapaRecord, User, FISHBONE_CATEGORIES } from '../models/index.js';
 import { STATUSES as S } from '../config/workflow.js';
 import { PERMISSIONS as P } from '../auth/permissions.js';
 import { AppError } from '../utils/AppError.js';
@@ -97,6 +97,64 @@ export function buildTree(causes) {
   return tree;
 }
 
+/**
+ * Automatically resolve the FRP's Reporting Manager from database mapping:
+ *   1. User.manager assigned on the FRP user
+ *   2. Department.manager assigned on the FRP's department
+ *   3. Fallback to active Quality Head or Admin (excluding the FRP if possible)
+ */
+export async function getFrpManager(complaint) {
+  const frpId = complaint?.frp?._id ?? complaint?.frp;
+  if (frpId) {
+    const frpUser = await User.findById(frpId)
+      .populate('manager', 'name email designation roles isActive')
+      .populate({
+        path: 'department',
+        populate: { path: 'manager', select: 'name email designation roles isActive' },
+      })
+      .lean();
+
+    if (
+      frpUser?.manager &&
+      frpUser.manager.isActive &&
+      frpUser.manager.email?.includes('@') &&
+      String(frpUser.manager._id) !== String(frpId)
+    ) {
+      return frpUser.manager;
+    }
+    if (
+      frpUser?.department?.manager &&
+      frpUser.department.manager.isActive &&
+      frpUser.department.manager.email?.includes('@') &&
+      String(frpUser.department.manager._id) !== String(frpId)
+    ) {
+      return frpUser.department.manager;
+    }
+  }
+
+  // Fallback: Active Quality Head / Admin (prefer someone other than the FRP)
+  const fallbackFilter = { roles: { $in: ['quality_head', 'admin'] }, isActive: true };
+  if (frpId) {
+    const nonSelf = await User.findOne(
+      { ...fallbackFilter, _id: { $ne: frpId } },
+      { _id: 1, name: 1, email: 1, designation: 1, roles: 1 },
+    ).lean();
+    if (nonSelf && nonSelf.email?.includes('@')) {
+      return nonSelf;
+    }
+  }
+
+  const fallbackHead = await User.findOne(
+    fallbackFilter,
+    { _id: 1, name: 1, email: 1, designation: 1, roles: 1 },
+  ).lean();
+  if (fallbackHead && fallbackHead.email?.includes('@')) {
+    return fallbackHead;
+  }
+
+  return null;
+}
+
 export async function getD3(id, user, permissions) {
   const complaint = await findVisible(id, user, permissions, { lean: true });
   let analysis = await RootCauseAnalysis.findOne({ complaint: complaint._id }).populate('updatedBy', 'name').lean();
@@ -125,8 +183,15 @@ export async function getD3(id, user, permissions) {
       await RootCauseAnalysis.updateOne({ _id: analysis._id }, { $set: updateSet });
     }
   }
+  const [activeReviewer, resolvedManager] = await Promise.all([
+    ComplaintAssignment.findOne({ complaint: complaint._id, role: 'REVIEWER', active: true })
+      .populate('assignee', 'name email designation')
+      .lean(),
+    getFrpManager(complaint),
+  ]);
+  const frpManager = activeReviewer?.assignee || resolvedManager || null;
   if (!analysis) {
-    return { analysis: null, categories: FISHBONE_CATEGORIES, fishbone: buildTree([]), rootCauses: [], canEdit: false };
+    return { analysis: null, categories: FISHBONE_CATEGORIES, fishbone: buildTree([]), rootCauses: [], frpManager, canEdit: false };
   }
   const [causes, rootCauses, capas] = await Promise.all([
     FishboneCause.find({ analysis: analysis._id, deletedAt: null }).lean(),
@@ -143,6 +208,7 @@ export async function getD3(id, user, permissions) {
     fishbone: buildTree(causes),
     rootCauses: rootCauses.map((r) => ({ ...r, capas: capas.filter((c) => String(c.rootCause) === String(r._id)) })),
     capas,
+    frpManager,
     canEdit: canEdit(complaint, user, permissions),
   };
 }

@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { Complaint, ComplaintAssignment, ComplaintAttachment, AuditLog, RootCauseAnalysis, User, CapaRecord, RootCause } from '../models/index.js';
+import { Complaint, ComplaintAssignment, ComplaintAttachment, AuditLog, RootCauseAnalysis, User, Department, CapaRecord, RootCause } from '../models/index.js';
 import { STATUSES as S, STATUS_LABELS } from '../config/workflow.js';
 import { PERMISSIONS as P } from '../auth/permissions.js';
 import { AppError } from '../utils/AppError.js';
@@ -23,19 +23,33 @@ import { newComplaintHandler, d1Acknowledgement } from '../mail/templates.js';
  * Anyone else sees nothing. Applied to every read, so a guessed id returns
  * 404, never someone else's complaint (no insecure direct object references).
  */
+async function directAssignmentIds(userId) {
+  const [assigned, capaComplaints, rcComplaints] = await Promise.all([
+    ComplaintAssignment.distinct('complaint', { assignee: userId, active: true }),
+    CapaRecord.distinct('complaint', {
+      $or: [{ responsiblePerson: userId }, { erp: userId }],
+      deletedAt: null,
+    }),
+    RootCause.distinct('complaint', { responsiblePerson: userId, deletedAt: null }),
+  ]);
+  return Array.from(new Set([...assigned, ...capaComplaints, ...rcComplaints].map(String)));
+}
+
 export async function visibilityFilter(user, permissions) {
   if (permissions.has(P.COMPLAINT_VIEW_ALL) || user?.roles?.includes('admin')) return {};
   if (permissions.has(P.COMPLAINT_VIEW_ASSIGNED)) {
-    const [assigned, capaComplaints, rcComplaints] = await Promise.all([
-      ComplaintAssignment.distinct('complaint', { assignee: user._id, active: true }),
-      CapaRecord.distinct('complaint', {
-        $or: [{ responsiblePerson: user._id }, { erp: user._id }],
-        deletedAt: null,
-      }),
-      RootCause.distinct('complaint', { responsiblePerson: user._id, deletedAt: null }),
+    const [allIds, managedDepts] = await Promise.all([
+      directAssignmentIds(user._id),
+      Department.distinct('_id', { manager: user._id, isActive: true }),
     ]);
-    const allIds = Array.from(new Set([...assigned, ...capaComplaints, ...rcComplaints].map(String)));
-    return { $or: [{ frp: user._id }, { _id: { $in: allIds } }] };
+    const managedReportIds = await User.distinct('_id', {
+      $or: [
+        { manager: user._id },
+        ...(managedDepts.length ? [{ department: { $in: managedDepts } }] : []),
+      ],
+    });
+    const frpIds = Array.from(new Set([String(user._id), ...managedReportIds.map(String)]));
+    return { $or: [{ frp: { $in: frpIds } }, { _id: { $in: allIds } }] };
   }
   return { _id: { $in: [] } };
 }
@@ -195,15 +209,7 @@ export async function listComplaints(query, user, permissions, page) {
 
   if (query.mine) {
     // "My assigned complaints": always narrowed to the user, even for admins.
-    const [assigned, capaComplaints, rcComplaints] = await Promise.all([
-      ComplaintAssignment.distinct('complaint', { assignee: user._id, active: true }),
-      CapaRecord.distinct('complaint', {
-        $or: [{ responsiblePerson: user._id }, { erp: user._id }],
-        deletedAt: null,
-      }),
-      RootCause.distinct('complaint', { responsiblePerson: user._id, deletedAt: null }),
-    ]);
-    const allIds = Array.from(new Set([...assigned, ...capaComplaints, ...rcComplaints].map(String)));
+    const allIds = await directAssignmentIds(user._id);
     and.push({ $or: [{ frp: user._id }, { _id: { $in: allIds } }] });
   }
   if (query.search) {
@@ -325,7 +331,10 @@ export async function getDetail(id, user, permissions) {
       editD1: canEditD1,
       acknowledge: [S.SUBMITTED, S.D1_ACK_PENDING].includes(complaint.status) && permissions.has(P.COMPLAINT_D1_ACKNOWLEDGE),
       upload: permissions.has(P.ATTACHMENT_UPLOAD),
-      editD2: complaint.status === S.D2_IN_PROGRESS && permissions.has(P.COMPLAINT_D2_EDIT),
+      editD2:
+        complaint.status === S.D2_IN_PROGRESS &&
+        permissions.has(P.COMPLAINT_D2_EDIT) &&
+        (permissions.has(P.COMPLAINT_VIEW_ALL) || String(complaint.frp?._id ?? complaint.frp) === String(user._id)),
       assignFrp: assignable.includes(complaint.status) && permissions.has(P.COMPLAINT_ASSIGN),
       // Same rule as d3Service.canEdit: the current FRP, or a see-everything user, while D3 is open.
       editD3:
