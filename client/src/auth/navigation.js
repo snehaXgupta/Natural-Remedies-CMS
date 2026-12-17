@@ -28,7 +28,7 @@ export const NAV = [
   { to: '/rca-capa', label: 'Root cause and CAPA', icon: GitBranch, any: ['complaint.d3.edit', 'complaint.d3.review'], phase: 6 },
   { to: '/admin/users', label: 'Users and roles', icon: Users, any: ['users.manage', 'roles.manage', 'departments.manage'], group: 'admin' },
   { to: '/notifications', label: 'Notification logs', icon: Mail, any: ['notifications.view'], group: 'admin' },
-  { to: '/whatsapp-simulator', label: 'WhatsApp simulator', icon: MessageCircle, any: ['settings.manage', 'complaint.create.manual'], group: 'admin' },
+  { to: '/whatsapp-simulator', label: 'WhatsApp simulator', icon: MessageCircle, any: ['settings.manage', 'complaint.view.all'], group: 'admin' },
   { to: '/settings', label: 'Settings', icon: Settings, any: ['settings.manage'], group: 'admin' },
 ];
 

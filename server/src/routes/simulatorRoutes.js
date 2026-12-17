@@ -19,7 +19,7 @@ const r = Router();
 
 // Never available in production, even on a staging server using the mock driver.
 r.use((req, _res, next) => (env.WHATSAPP_DRIVER === 'mock' && !env.isProduction ? next() : next(AppError.notFound('Simulator'))));
-r.use(requireAnyPermission(P.SETTINGS_MANAGE, P.COMPLAINT_CREATE_MANUAL));
+r.use(requireAnyPermission(P.SETTINGS_MANAGE, P.COMPLAINT_VIEW_ALL));
 
 const waId = z.string().regex(/^\d{8,15}$/, 'Use digits only, with country code, e.g. 919812345678.');
 

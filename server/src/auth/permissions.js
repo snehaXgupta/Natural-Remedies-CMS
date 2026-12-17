@@ -97,9 +97,10 @@ export const DEFAULT_ROLES = Object.freeze([
   {
     key: 'employee',
     name: 'Employee',
-    description: 'Works on complaints assigned to them as FRP, Reporting Manager (FRP Manager), RP or ERP.',
+    description: 'Registers new complaints and sees or works only on complaints associated with them.',
     permissions: [
       P.COMPLAINT_VIEW_ASSIGNED,
+      P.COMPLAINT_CREATE_MANUAL,
       P.COMPLAINT_D2_EDIT,
       P.COMPLAINT_D3_EDIT,
       P.COMPLAINT_D3_REVIEW,
