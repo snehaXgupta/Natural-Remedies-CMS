@@ -170,9 +170,26 @@ export async function ensureDefaultRoles() {
     await Role.updateOne({ key: def.key }, { $setOnInsert: { ...def, isSystem: true } }, { upsert: true });
   }
   await Role.updateOne({ key: 'admin' }, { $addToSet: { permissions: { $each: [...ALL_PERMISSIONS] } } });
-  await Role.updateOne({ key: 'frp' }, { $addToSet: { permissions: 'complaint.d2.edit' } });
   await Role.updateOne({ key: 'quality_coordinator' }, { $addToSet: { permissions: { $each: ['complaint.d3.review', 'complaint.d4.edit', 'complaint.close'] } } });
   await Role.updateOne({ key: 'quality_head' }, { $addToSet: { permissions: { $each: ['complaint.view.all', 'complaint.d4.edit', 'complaint.d4.approve', 'complaint.close', 'reports.view', 'audit.view'] } } });
-  await Role.updateOne({ key: 'employee' }, { $addToSet: { permissions: 'complaint.d4.edit' } });
+  await Role.updateOne(
+    { key: 'employee' },
+    {
+      $addToSet: {
+        permissions: {
+          $each: ['complaint.view.assigned', 'complaint.d2.edit', 'complaint.d3.edit', 'complaint.d3.review', 'complaint.d4.edit', 'attachment.upload'],
+        },
+      },
+    },
+  );
+
+  // Migrate users off deprecated built-in frp / reviewer roles onto employee if needed, then remove those roles
+  const legacyUsers = await User.find({ roles: { $in: ['frp', 'reviewer'] } }, { _id: 1, roles: 1 }).lean();
+  for (const u of legacyUsers) {
+    const remaining = (u.roles || []).filter((r) => r !== 'frp' && r !== 'reviewer');
+    const nextRoles = remaining.length > 0 ? remaining : ['employee'];
+    await User.updateOne({ _id: u._id }, { $set: { roles: nextRoles } });
+  }
+  await Role.deleteMany({ key: { $in: ['frp', 'reviewer'] } });
   clearRoleCache();
 }

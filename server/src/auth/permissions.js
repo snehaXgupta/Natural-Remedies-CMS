@@ -95,22 +95,17 @@ export const DEFAULT_ROLES = Object.freeze([
     ],
   },
   {
-    key: 'frp',
-    name: 'First Responsible Person',
-    description: 'Investigates assigned complaints and records root cause and CAPA.',
-    permissions: [P.COMPLAINT_VIEW_ASSIGNED, P.COMPLAINT_D2_EDIT, P.COMPLAINT_D3_EDIT, P.ATTACHMENT_UPLOAD],
-  },
-  {
-    key: 'reviewer',
-    name: 'Reviewer / FRP Manager',
-    description: 'Approves or rejects root cause analysis and CAPA submissions.',
-    permissions: [P.COMPLAINT_VIEW_ALL, P.COMPLAINT_D3_REVIEW, P.REPORTS_VIEW, P.AUDIT_VIEW],
-  },
-  {
     key: 'employee',
     name: 'Employee',
-    description: 'Sees only complaints and actions assigned to them.',
-    permissions: [P.COMPLAINT_VIEW_ASSIGNED, P.COMPLAINT_D4_EDIT],
+    description: 'Works on complaints assigned to them as FRP, Reporting Manager (FRP Manager), RP or ERP.',
+    permissions: [
+      P.COMPLAINT_VIEW_ASSIGNED,
+      P.COMPLAINT_D2_EDIT,
+      P.COMPLAINT_D3_EDIT,
+      P.COMPLAINT_D3_REVIEW,
+      P.COMPLAINT_D4_EDIT,
+      P.ATTACHMENT_UPLOAD,
+    ],
   },
   {
     key: 'quality_head',

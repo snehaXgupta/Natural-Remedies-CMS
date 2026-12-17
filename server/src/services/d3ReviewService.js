@@ -15,7 +15,8 @@ import { AppError } from '../utils/AppError.js';
 import { d3ApprovalRequest, d3CapaRejected, capaImplementationAssignment, rootCausesApprovedNotice } from '../mail/templates.js';
 import * as inApp from './inAppNotificationService.js';
 import { findVisible, getDetail } from './complaintService.js';
-import { canEdit, buildTree } from './d3Service.js';
+import { canEdit, buildTree, getFrpManager } from './d3Service.js';
+export { getFrpManager };
 import * as workflow from './workflowService.js';
 import * as notifications from './notificationService.js';
 import * as audit from './auditService.js';
@@ -104,45 +105,6 @@ export async function readinessIssues(complaintId) {
  * Automatically resolve the FRP's Manager from database mapping.
  * Strategy: FRP direct manager (user.manager) -> Department manager (department.manager) -> Designated QA Head (Narayan).
  */
-export async function getFrpManager(complaint) {
-  if (complaint?.frp) {
-    const frpUser = await User.findById(complaint.frp)
-      .populate('manager', 'name email designation roles isActive')
-      .populate({
-        path: 'department',
-        populate: { path: 'manager', select: 'name email designation roles isActive' },
-      })
-      .lean();
-
-    if (frpUser?.manager && frpUser.manager.isActive && frpUser.manager.email?.includes('@')) {
-      return frpUser.manager;
-    }
-    if (frpUser?.department?.manager && frpUser.department.manager.isActive && frpUser.department.manager.email?.includes('@')) {
-      return frpUser.department.manager;
-    }
-  }
-
-  // Fallback 1: Any active Reviewer / FRP Manager
-  const reviewer = await User.findOne(
-    { roles: 'reviewer', isActive: true },
-    { _id: 1, name: 1, email: 1, designation: 1, roles: 1 }
-  ).lean();
-  if (reviewer && reviewer.email?.includes('@')) {
-    return reviewer;
-  }
-
-  // Fallback 2: Active Quality Head / Admin
-  const fallbackHead = await User.findOne(
-    { roles: { $in: ['quality_head', 'admin'] }, isActive: true },
-    { _id: 1, name: 1, email: 1, designation: 1, roles: 1 }
-  ).lean();
-  if (fallbackHead && fallbackHead.email?.includes('@')) {
-    return fallbackHead;
-  }
-
-  return null;
-}
-
 export async function readiness(id, user, permissions) {
   const complaint = await findVisible(id, user, permissions, { lean: true });
   const frpManager = await getFrpManager(complaint);
@@ -227,18 +189,16 @@ export async function submit(id, { reviewerId, remarks, idempotencyKey }, { user
 
   const issues = await readinessIssues(complaint._id);
   const isAdmin = permissions.has(P.USERS_MANAGE) || user.roles?.includes('admin');
-  let reviewer = null;
-  if (reviewerId) {
+  // Auto-assign the FRP's Reporting Manager (or department manager / fallback); no separate picker required.
+  let reviewer = await getFrpManager(complaint);
+  if (!reviewer && reviewerId) {
     reviewer = (await reviewerCandidates(isAdmin ? null : user._id)).find((u) => String(u._id) === String(reviewerId));
-  }
-  if (!reviewer) {
-    reviewer = await getFrpManager(complaint);
   }
   if (!reviewer) {
     issues.push(
       String(reviewerId) === String(user._id) && !isAdmin
         ? 'You cannot review your own analysis. Choose another reviewer.'
-        : 'Choose an active reviewer whose role can approve D3.',
+        : 'No Reporting Manager is assigned to this FRP. Ask an administrator to set a Reporting Manager in Users & Roles.',
     );
   }
   if (issues.length) throw AppError.validation(issues.map((message) => ({ field: null, message })));

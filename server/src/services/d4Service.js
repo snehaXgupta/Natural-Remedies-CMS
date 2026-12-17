@@ -3,6 +3,7 @@ import { Complaint, CapaRecord, User, RootCause, RootCauseAnalysis, ComplaintAss
 import { STATUSES as S, STAGES } from '../config/workflow.js';
 import { AppError } from '../utils/AppError.js';
 import { findVisible, getDetail } from './complaintService.js';
+import { getFrpManager } from './d3Service.js';
 import * as inApp from './inAppNotificationService.js';
 import * as notifications from './notificationService.js';
 import * as audit from './auditService.js';
@@ -190,10 +191,10 @@ export async function getHandlerManager(complaint) {
     }
   }
 
-  // Fallback to active Reviewer / Quality Head / Admin
+  // Fallback to active Quality Head / Admin
   const designated = await User.findOne(
     {
-      roles: { $in: ['reviewer', 'quality_head'] },
+      roles: { $in: ['quality_head', 'admin'] },
       isActive: true,
     },
     { _id: 1, name: 1, email: 1, designation: 1, roles: 1 }
@@ -326,6 +327,31 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
   const isApproved = String(decision || '').toUpperCase() === 'APPROVED';
   const isRejected = String(decision || '').toUpperCase() === 'REJECTED';
   const newStatus = isApproved ? 'APPROVED' : isRejected ? 'REJECTED' : 'PENDING';
+  const isAdmin = Boolean(permissions?.has?.('users.manage') || user.roles?.includes('admin'));
+
+  // Enforce per-tier authority (important now that ordinary employees can act as FRP Manager when designated)
+  if (tier === 'FRP_MANAGER') {
+    const [activeReviewer, frpManager] = await Promise.all([
+      ComplaintAssignment.findOne({ complaint: complaint._id, role: 'REVIEWER', active: true }).lean(),
+      getFrpManager(complaint),
+    ]);
+    const isAssignedReviewer = activeReviewer && String(activeReviewer.assignee) === String(user._id);
+    const isMappedManager = frpManager && String(frpManager._id) === String(user._id);
+    const isSelfFrp = complaint.frp && String(complaint.frp) === String(user._id);
+    if (!isAdmin && (!isAssignedReviewer && !isMappedManager || isSelfFrp)) {
+      throw AppError.forbidden('Only the assigned FRP Manager (Reporting Manager) or Admin can review as FRP Manager.');
+    }
+  } else if (tier === 'HANDLER_ROOT_CAUSE' || tier === 'HANDLER') {
+    const isCoord = complaint.coordinator && String(complaint.coordinator) === String(user._id);
+    if (!isAdmin && !isCoord && !user.roles?.includes('quality_coordinator')) {
+      throw AppError.forbidden('Only the Complaint Handler can review at this stage.');
+    }
+  } else if (tier === 'FRP' || tier === 'FRP_IMPLEMENTATION') {
+    const isFrp = complaint.frp && String(complaint.frp) === String(user._id);
+    if (!isAdmin && !isFrp) {
+      throw AppError.forbidden('Only the assigned First Responsible Person can review CAPA implementation.');
+    }
+  }
 
   // If FRP Manager review from Identified Root Cause table
   if (tier === 'FRP_MANAGER') {

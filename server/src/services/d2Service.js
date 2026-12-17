@@ -19,7 +19,10 @@ const who = (user, permissions, context) => ({ actor: user, permissions, context
 /* ---------------- Start D2 ---------------- */
 
 export async function start(id, { idempotencyKey }, { user, permissions, context }) {
-  await findVisible(id, user, permissions, { lean: true });
+  const visible = await findVisible(id, user, permissions, { lean: true });
+  if (!permissions.has(P.COMPLAINT_VIEW_ALL) && String(visible.frp) !== String(user._id)) {
+    throw AppError.forbidden();
+  }
   await workflow.perform(id, 'startD2', { ...who(user, permissions, context), idempotencyKey });
   return getDetail(id, user, permissions);
 }
@@ -37,6 +40,9 @@ const EDITABLE_STATUSES = [S.D2_IN_PROGRESS];
 export async function update(id, { version, verifiedProduct, investigation, priority, sendMailToFrp, assigneeId }, { user, permissions, context }) {
   if (!permissions.has(P.COMPLAINT_D2_EDIT)) throw AppError.forbidden();
   const complaint = await findVisible(id, user, permissions);
+  if (!permissions.has(P.COMPLAINT_VIEW_ALL) && String(complaint.frp) !== String(user._id)) {
+    throw AppError.forbidden();
+  }
   if (!EDITABLE_STATUSES.includes(complaint.status)) {
     throw AppError.conflict(
       complaint.status === S.D1_ACKNOWLEDGED
