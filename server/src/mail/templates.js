@@ -270,28 +270,29 @@ ${button(link, 'View Complaint Record')}
 }
 
 /**
- * 5. D2 SLA Extension Request -> Sent to FRP Manager (SOP Page 7, Step 12)
- * Subject: D2 SLA Extension Request for Complaint [number]
+ * 5. SLA Extension Request -> Sent to FRP Manager (SOP Page 7, Step 12)
+ * Subject: SLA Extension Request for Complaint [number]
  */
 export function d2SlaExtensionRequest(complaint, { managerName, frpName, hours, reason } = {}) {
   const number = complaint.complaintNumber;
-  const subject = `D2 SLA Extension Request for Complaint ${number}`;
+  const stage = complaint.stage || 'D2';
+  const subject = `SLA Extension Request for Complaint ${number}`;
   const link = complaintLink(complaint._id);
 
   const details = detailsBlock([
     ['Complaint Number', number],
-    ['Current Stage', 'D2'],
+    ['Current Stage', stage],
     ['Extension Hours Requested', `${hours || 24} hours`],
     ['Reason for Extension', reason || 'Testing & analysis ongoing'],
     ['First Responsible Person Assigned', frpName || complaint.frp?.name || 'Assigned FRP'],
   ]);
 
   const text = [
-    'D2 SLA Extension Request',
+    'SLA Extension Request',
     '',
     `Dear ${managerName || 'Manager'},`,
     '',
-    `A request has been submitted to extend the D2 stage SLA for the following complaint:`,
+    `A request has been submitted to extend the ${stage} stage SLA for the following complaint:`,
     '',
     details.text,
     '',
@@ -305,12 +306,96 @@ export function d2SlaExtensionRequest(complaint, { managerName, frpName, hours, 
 
   const html = layout({
     title: subject,
-    bodyHtml: `<h2 style="font-size:15px;font-weight:700;color:#1e3a8a;margin:0 0 14px;">D2 SLA Extension Request</h2>
+    bodyHtml: `<h2 style="font-size:15px;font-weight:700;color:#1e3a8a;margin:0 0 14px;">SLA Extension Request</h2>
 <p style="margin:0 0 14px;">Dear ${escapeHtml(managerName || 'Manager')},</p>
-<p style="margin:0 0 14px;">A request has been submitted to extend the D2 stage SLA for the following complaint:</p>
+<p style="margin:0 0 14px;">A request has been submitted to extend the ${escapeHtml(stage)} stage SLA for the following complaint:</p>
 ${details.html}
 ${button(link, 'View Complaint Record')}
 <p style="margin:14px 0 0;">Please review and approve/reject this extension request.</p>`,
+  });
+
+  return { subject, text, html };
+}
+
+export function slaExtensionDecisionNotice(complaint, { recipientName, managerName, decision, hours, remarks, newDueAt } = {}) {
+  const number = complaint.complaintNumber;
+  const approved = String(decision || '').toUpperCase() === 'APPROVED';
+  const statusLabel = approved ? 'Approved' : 'Rejected';
+  const subject = `SLA Extension ${statusLabel} - Complaint ${number}`;
+  const link = complaintLink(complaint._id);
+  const rows = [
+    ['Complaint Number', number],
+    ['Decision', statusLabel],
+    ['Hours Requested', `${hours || 0} hours`],
+    ['Reviewed By', managerName || 'FRP Manager'],
+  ];
+  if (approved && newDueAt) {
+    rows.push(['Updated Stage Deadline', new Date(newDueAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })]);
+  }
+  if (remarks) rows.push(['Remarks', remarks]);
+  const details = detailsBlock(rows);
+
+  const text = [
+    `SLA Extension ${statusLabel}`,
+    '',
+    `Dear ${recipientName || 'Team Member'},`,
+    '',
+    `Your SLA extension request for complaint ${number} has been ${statusLabel.toLowerCase()} by ${managerName || 'FRP Manager'}.`,
+    '',
+    details.text,
+    '',
+    `View Complaint Record: ${link}`,
+    '',
+    'Best Regards,',
+    'Customer Relationship Management Team',
+  ].join('\n');
+
+  const html = layout({
+    title: subject,
+    bodyHtml: `<h2 style="font-size:15px;font-weight:700;color:${approved ? '#047857' : '#be123c'};margin:0 0 14px;">SLA Extension ${statusLabel}</h2>
+<p style="margin:0 0 14px;">Dear ${escapeHtml(recipientName || 'Team Member')},</p>
+<p style="margin:0 0 14px;">Your SLA extension request for complaint <strong>${escapeHtml(number)}</strong> has been <strong>${statusLabel.toLowerCase()}</strong> by ${escapeHtml(managerName || 'FRP Manager')}.</p>
+${details.html}
+${button(link, 'View Complaint Record')}`,
+  });
+
+  return { subject, text, html };
+}
+
+export function slaOverdueNotice(complaint, { recipientName, dueAt } = {}) {
+  const number = complaint.complaintNumber;
+  const stage = complaint.stage || 'D1';
+  const subject = `SLA Overdue Alert (${stage}) - Complaint ${number}`;
+  const link = complaintLink(complaint._id);
+  const details = detailsBlock([
+    ['Complaint Number', number],
+    ['Current Stage', stage],
+    ['Stage Deadline', dueAt ? new Date(dueAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : 'Exceeded'],
+    ['SBU', complaint.sbu || '—'],
+  ]);
+
+  const text = [
+    `SLA Overdue Alert (${stage})`,
+    '',
+    `Dear ${recipientName || 'Team Member'},`,
+    '',
+    `Complaint ${number} has crossed its ${stage} stage SLA deadline and requires immediate attention.`,
+    '',
+    details.text,
+    '',
+    `View Complaint Record: ${link}`,
+    '',
+    'Best Regards,',
+    'Customer Relationship Management Team',
+  ].join('\n');
+
+  const html = layout({
+    title: subject,
+    bodyHtml: `<h2 style="font-size:15px;font-weight:700;color:#b91c1c;margin:0 0 14px;">SLA Overdue Alert (${escapeHtml(stage)})</h2>
+<p style="margin:0 0 14px;">Dear ${escapeHtml(recipientName || 'Team Member')},</p>
+<p style="margin:0 0 14px;">Complaint <strong>${escapeHtml(number)}</strong> has crossed its <strong>${escapeHtml(stage)}</strong> stage SLA deadline and requires immediate attention.</p>
+${details.html}
+${button(link, 'View Complaint Record')}`,
   });
 
   return { subject, text, html };
@@ -1197,6 +1282,8 @@ export const TEMPLATES = Object.freeze({
   D1_COMPLETION_HANDLER: d1CompletionHandler,
   D2_FRP_ASSIGNED: d2FrpAssigned,
   D2_SLA_EXTENSION: d2SlaExtensionRequest,
+  SLA_EXTENSION_DECISION: slaExtensionDecisionNotice,
+  SLA_OVERDUE: slaOverdueNotice,
   D2_COMPLETED: d2Completed,
   ROOT_CAUSE_APPROVAL_REQUEST: rootCauseApprovalRequest,
   ROOT_CAUSES_APPROVED: rootCausesApprovedNotice,

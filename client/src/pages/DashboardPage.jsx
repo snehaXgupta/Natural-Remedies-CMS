@@ -64,7 +64,7 @@ function Pipeline({ s, canList }) {
         </ul>
       )}
       <p className="border-t border-line px-5 py-2.5 text-sm text-ink-muted">
-        Overdue complaints will be counted once SLA rules are configured.
+        Overdue complaints are measured against configured stage SLA deadlines.
       </p>
     </section>
   );

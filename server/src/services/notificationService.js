@@ -221,6 +221,12 @@ async function tick() {
   }
   running = true;
   try {
+    try {
+      const { checkOverdueSlas } = await import('./slaAlertService.js');
+      await checkOverdueSlas();
+    } catch (slaErr) {
+      logger.warn({ err: slaErr }, 'SLA overdue check failed');
+    }
     const r = await processDue();
     if (r.sent || r.retry || r.failed) logger.info(r, 'Notifications processed');
   } catch (err) {

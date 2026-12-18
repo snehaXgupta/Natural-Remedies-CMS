@@ -10,6 +10,7 @@ export const assignFrp = async (req, res) => ok(res, await d2.assignFrp(req.para
 export const assignments = async (req, res) => ok(res, await d2.assignmentHistory(req.params.id, req.user, req.permissions));
 export const complete = async (req, res) => ok(res, await d2.complete(req.params.id, req.body, who(req)));
 export const requestSlaExtension = async (req, res) => ok(res, await d2.requestSlaExtension(req.params.id, req.body, who(req)));
+export const decideSlaExtension = async (req, res) => ok(res, await d2.decideSlaExtension(req.params.id, req.body, who(req)));
 export const frpAcknowledge = async (req, res) => ok(res, await d2.frpAcknowledge(req.params.id, req.body, who(req)));
 export const candidates = async (req, res) => ok(res, await d2.frpCandidates({ search: req.query.search ? String(req.query.search).slice(0, 100) : undefined }));
 export const sendFrpEmail = async (req, res) => ok(res, await d2.sendFrpEmail(req.params.id, who(req)));

@@ -85,6 +85,9 @@ const complaintSchema = new Schema(
         requestedBy: { type: Schema.Types.ObjectId, ref: 'User' },
         requestedAt: { type: Date },
         status: { type: String, enum: ['PENDING', 'APPROVED', 'REJECTED'] },
+        decidedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+        decidedAt: { type: Date },
+        decisionRemarks: { type: String, trim: true, maxlength: 1000 },
       },
       frpAcknowledgement: {
         acknowledged: { type: Boolean, default: false },

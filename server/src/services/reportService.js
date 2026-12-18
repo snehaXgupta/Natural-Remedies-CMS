@@ -1,6 +1,7 @@
 import { Complaint, RootCause, CapaRecord, RootCauseAnalysis } from '../models/index.js';
 import { STATUSES as S, STATUS_LABELS } from '../config/workflow.js';
 import { visibilityFilter } from './complaintService.js';
+import { getSlaConfig } from './slaService.js';
 
 /*
  * Reports. Every figure is calculated from live records, within what the
@@ -162,7 +163,19 @@ async function calculate(scope, query) {
         actionStatus: c.actionStatus,
       })),
     },
-    sla: { configured: false, note: 'SLA deadlines are not configured yet, so SLA and escalation performance cannot be measured.' },
+    sla: await (async () => {
+      const cfg = await getSlaConfig();
+      return {
+        configured: true,
+        targetHours: {
+          d1: cfg.d1TargetHours,
+          d2: cfg.d2TargetHours,
+          d3: cfg.d3TargetHours,
+          d4: cfg.d4TargetHours,
+        },
+        businessHoursOnly: Boolean(cfg.businessHoursOnly),
+      };
+    })(),
   };
 }
 

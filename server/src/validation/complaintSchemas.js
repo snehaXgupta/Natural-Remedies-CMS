@@ -191,6 +191,11 @@ export const stageActionBody = z.object({
   idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{8,80}$/).optional(),
 });
 
+export const slaExtensionDecisionBody = z.object({
+  decision: z.enum(['APPROVED', 'REJECTED']),
+  remarks: z.string().trim().max(1000).optional(),
+});
+
 /* ---------------- D3 (Phase 6) ---------------- */
 
 const FISHBONE = ['Manpower', 'Method', 'Machine', 'Material', 'Measurement', 'Mother Nature', 'Environment', 'Milieu / Environmental'];

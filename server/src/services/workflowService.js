@@ -4,6 +4,7 @@ import { STATUSES as S, STATUS_STAGE, STATUS_LABELS } from '../config/workflow.j
 import { PERMISSIONS as P } from '../auth/permissions.js';
 import { AppError } from '../utils/AppError.js';
 import * as audit from './auditService.js';
+import { computeStageDueAt } from './slaService.js';
 
 /**
  * Every allowed status change, in one table.
@@ -156,12 +157,20 @@ export async function perform(complaintId, action, { actor, permissions, remarks
     if (problems.length) throw AppError.validation(problems.map((message) => ({ field: null, message })));
 
     const now = new Date();
+    const nextStage = STATUS_STAGE[t.to];
+    let nextStageDueAt;
+    if (t.to === S.CLOSED) {
+      nextStageDueAt = null;
+    } else if (nextStage !== current.stage || !current.stageDueAt) {
+      nextStageDueAt = await computeStageDueAt(nextStage, current, now);
+    }
     const updated = await Complaint.findOneAndUpdate(
       { _id: complaintId, status: t.from },
       {
         $set: {
           status: t.to,
-          stage: STATUS_STAGE[t.to],
+          stage: nextStage,
+          ...(nextStageDueAt !== undefined ? { stageDueAt: nextStageDueAt } : {}),
           lastActivityAt: now,
           ...(t.to === S.CLOSED ? { closedAt: now } : {}),
         },
