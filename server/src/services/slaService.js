@@ -1,5 +1,5 @@
-import { SystemSetting, DEFAULT_SETTINGS } from '../models/index.js';
-import { STAGES } from '../config/workflow.js';
+import { SystemSetting, DEFAULT_SETTINGS, Complaint } from '../models/index.js';
+import { STAGES, STATUSES as S } from '../config/workflow.js';
 
 const HOUR_MS = 3_600_000;
 const IST_OFFSET_MS = 5.5 * HOUR_MS;
@@ -65,4 +65,28 @@ export async function computeStageDueAt(stage, complaint, fromDate = new Date())
   const hours = targetHoursForStage(stage, complaint, cfg);
   if (!hours) return null;
   return addSlaHours(fromDate, hours, Boolean(cfg.businessHoursOnly));
+}
+
+/** Populate `stageDueAt` on any open legacy complaints missing a deadline. */
+export async function backfillMissingStageDueDates() {
+  const openMissing = await Complaint.find({
+    status: { $ne: S.CLOSED },
+    $or: [{ stageDueAt: { $exists: false } }, { stageDueAt: null }],
+  }).lean();
+  if (!openMissing.length) return 0;
+
+  const cfg = await getSlaConfig();
+  let updated = 0;
+  for (const c of openMissing) {
+    const hours = targetHoursForStage(c.stage, c, cfg);
+    if (!hours) continue;
+    let base = c.lastActivityAt || c.createdAt || new Date();
+    if (c.stage === STAGES.D1) base = c.createdAt || base;
+    else if (c.stage === STAGES.D2) base = c.acknowledgement?.approvedAt || base;
+    else if (c.stage === STAGES.D3) base = c.d2?.completedAt || base;
+    const dueAt = addSlaHours(base, hours, Boolean(cfg.businessHoursOnly));
+    await Complaint.updateOne({ _id: c._id, stageDueAt: null }, { $set: { stageDueAt: dueAt } });
+    updated += 1;
+  }
+  return updated;
 }

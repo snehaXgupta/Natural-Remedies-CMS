@@ -2,12 +2,14 @@ import env from './config/env.js';
 import logger from './config/logger.js';
 import { connectDatabase, disconnectDatabase } from './config/db.js';
 import { ensureDefaultRoles } from './services/roleService.js';
+import { backfillMissingStageDueDates } from './services/slaService.js';
 import { createApp } from './app.js';
 import { startWorker, stopWorker } from './services/notificationService.js';
 
 async function main() {
   await connectDatabase();
   await ensureDefaultRoles();
+  await backfillMissingStageDueDates().catch((err) => logger.warn({ err }, 'SLA backfill skipped'));
   const app = createApp();
   if (env.NOTIFY_WORKER) startWorker();
   const server = app.listen(env.PORT, () => logger.info(`API listening on http://localhost:${env.PORT}`));
