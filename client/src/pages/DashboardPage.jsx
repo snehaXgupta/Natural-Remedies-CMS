@@ -11,8 +11,6 @@ const ROLE_NAMES = {
   admin: 'Administrator',
   quality_coordinator: 'Quality Coordinator',
   quality_head: 'Quality Head',
-  frp: 'First Responsible Person',
-  reviewer: 'Reviewer / FRP Manager',
   employee: 'Employee',
 };
 

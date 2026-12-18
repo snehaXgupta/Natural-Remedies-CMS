@@ -49,7 +49,7 @@ export async function visibilityFilter(user, permissions) {
       ],
     });
     const frpIds = Array.from(new Set([String(user._id), ...managedReportIds.map(String)]));
-    return { $or: [{ frp: { $in: frpIds } }, { _id: { $in: allIds } }] };
+    return { $or: [{ createdBy: user._id }, { frp: { $in: frpIds } }, { _id: { $in: allIds } }] };
   }
   return { _id: { $in: [] } };
 }

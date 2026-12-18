@@ -109,7 +109,7 @@ function UserMenu() {
 }
 
 export function AppShell() {
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, can, canAny } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
@@ -465,25 +465,29 @@ export function AppShell() {
                   <div className="px-3 py-1.5 border-b border-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                     Global Quick Actions
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActionsOpen(false);
-                      navigate('/complaints/new');
-                    }}
-                    className="w-full text-left px-3 py-2 text-slate-800 hover:bg-blue-50 hover:text-blue-700 flex items-center gap-2 font-medium"
-                  >
-                    <Plus className="h-4 w-4 text-blue-600" />
-                    <span>New Complaint</span>
-                  </button>
-                  <Link
-                    to="/whatsapp-simulator"
-                    onClick={() => setActionsOpen(false)}
-                    className="px-3 py-2 text-slate-800 hover:bg-blue-50 hover:text-blue-700 flex items-center gap-2 font-medium"
-                  >
-                    <MessageSquare className="h-4 w-4 text-emerald-600" />
-                    <span>WhatsApp Simulator</span>
-                  </Link>
+                  {can('complaint.create.manual') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActionsOpen(false);
+                        navigate('/complaints/new');
+                      }}
+                      className="w-full text-left px-3 py-2 text-slate-800 hover:bg-blue-50 hover:text-blue-700 flex items-center gap-2 font-medium"
+                    >
+                      <Plus className="h-4 w-4 text-blue-600" />
+                      <span>New Complaint</span>
+                    </button>
+                  )}
+                  {canAny('settings.manage', 'complaint.view.all') && (
+                    <Link
+                      to="/whatsapp-simulator"
+                      onClick={() => setActionsOpen(false)}
+                      className="px-3 py-2 text-slate-800 hover:bg-blue-50 hover:text-blue-700 flex items-center gap-2 font-medium"
+                    >
+                      <MessageSquare className="h-4 w-4 text-emerald-600" />
+                      <span>WhatsApp Simulator</span>
+                    </Link>
+                  )}
                   <Link
                     to="/reports"
                     onClick={() => setActionsOpen(false)}

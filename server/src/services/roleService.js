@@ -177,7 +177,15 @@ export async function ensureDefaultRoles() {
     {
       $addToSet: {
         permissions: {
-          $each: ['complaint.view.assigned', 'complaint.d2.edit', 'complaint.d3.edit', 'complaint.d3.review', 'complaint.d4.edit', 'attachment.upload'],
+          $each: [
+            'complaint.view.assigned',
+            'complaint.create.manual',
+            'complaint.d2.edit',
+            'complaint.d3.edit',
+            'complaint.d3.review',
+            'complaint.d4.edit',
+            'attachment.upload',
+          ],
         },
       },
     },
