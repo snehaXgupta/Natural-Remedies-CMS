@@ -150,7 +150,7 @@ function SfCheckboxDisplay({ checked }) {
 
 /* ---------------- Read-only view matching screenshot ---------------- */
 
-function D2RecordView({ complaint: c, canEdit, onEdit, onAssignFrp, onSendMailToFrp, sendingFrpMail }) {
+function D2RecordView({ complaint: c, canEdit, onEdit, onAssignFrp, onSendMailToFrp, sendingFrpMail, canDecideSlaExtension, onDecideSlaExtension, decidingExt }) {
   const vp = c.d2?.verifiedProduct || {};
   const inv = c.d2?.investigation || {};
 
@@ -414,18 +414,40 @@ function D2RecordView({ complaint: c, canEdit, onEdit, onAssignFrp, onSendMailTo
       </SfSection>
 
       {c.d2?.slaExtension?.status && (
-        <div className="px-4 py-2.5 text-xs border-t border-slate-200 bg-amber-50/70 text-amber-900 flex items-center justify-between">
+        <div className="px-4 py-2.5 text-xs border-t border-slate-200 bg-amber-50/70 text-amber-900 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="font-semibold">D2 SLA Extension:</span>
+            <span className="font-semibold">SLA Extension:</span>
             <span>Requested +{c.d2.slaExtension.requestedHours}h ({c.d2.slaExtension.reason || 'No reason specified'})</span>
           </div>
-          <span className={`px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider ${
-            c.d2.slaExtension.status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800' :
-            c.d2.slaExtension.status === 'REJECTED' ? 'bg-red-100 text-red-800' :
-            'bg-amber-100 text-amber-800'
-          }`}>
-            {c.d2.slaExtension.status}
-          </span>
+          <div className="flex items-center gap-2">
+            {c.d2.slaExtension.status === 'PENDING' && canDecideSlaExtension && onDecideSlaExtension && (
+              <>
+                <button
+                  type="button"
+                  disabled={decidingExt}
+                  onClick={() => onDecideSlaExtension('APPROVED')}
+                  className="rounded bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
+                >
+                  Approve
+                </button>
+                <button
+                  type="button"
+                  disabled={decidingExt}
+                  onClick={() => onDecideSlaExtension('REJECTED')}
+                  className="rounded bg-rose-600 hover:bg-rose-700 disabled:opacity-50 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
+                >
+                  Reject
+                </button>
+              </>
+            )}
+            <span className={`px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider ${
+              c.d2.slaExtension.status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800' :
+              c.d2.slaExtension.status === 'REJECTED' ? 'bg-red-100 text-red-800' :
+              'bg-amber-100 text-amber-800'
+            }`}>
+              {c.d2.slaExtension.status}
+            </span>
+          </div>
         </div>
       )}
 
@@ -1336,6 +1358,7 @@ export function D2Tab({ detail, onSaved, refreshKey, editTrigger }) {
   const [assignFrpOpen, setAssignFrpOpen] = useState(false);
   const [candidates, setCandidates] = useState([]);
   const [sendingFrpMail, setSendingFrpMail] = useState(false);
+  const [decidingExt, setDecidingExt] = useState(false);
   const [ackChecked, setAckChecked] = useState(true);
   const [ackSubmitting, setAckSubmitting] = useState(false);
 
@@ -1387,6 +1410,19 @@ export function D2Tab({ detail, onSaved, refreshKey, editTrigger }) {
       notify(readError(err).message, 'bad');
     } finally {
       setSendingFrpMail(false);
+    }
+  };
+
+  const handleDecideSlaExtension = async (decision) => {
+    setDecidingExt(true);
+    try {
+      const res = await complaintApi.decideSlaExtension(c._id, { decision });
+      notify(`SLA extension ${decision === 'APPROVED' ? 'approved' : 'rejected'}.`);
+      onSaved(res.data);
+    } catch (err) {
+      notify(readError(err).message, 'bad');
+    } finally {
+      setDecidingExt(false);
     }
   };
 
@@ -1474,6 +1510,9 @@ export function D2Tab({ detail, onSaved, refreshKey, editTrigger }) {
           onAssignFrp={() => setAssignFrpOpen(true)}
           onSendMailToFrp={handleSendMailToFrp}
           sendingFrpMail={sendingFrpMail}
+          canDecideSlaExtension={Boolean(can?.decideSlaExtension)}
+          onDecideSlaExtension={handleDecideSlaExtension}
+          decidingExt={decidingExt}
         />
       )}
 

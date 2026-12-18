@@ -4,6 +4,7 @@ import { STATUSES as S, STAGES } from '../config/workflow.js';
 import { AppError } from '../utils/AppError.js';
 import { findVisible, getDetail } from './complaintService.js';
 import { getFrpManager } from './d3Service.js';
+import { computeStageDueAt } from './slaService.js';
 import * as inApp from './inAppNotificationService.js';
 import * as notifications from './notificationService.js';
 import * as audit from './auditService.js';
@@ -538,6 +539,7 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
       if ([STAGES.D3, STAGES.D4].includes(complaint.stage) && complaint.status !== S.CLOSED) {
         complaint.stage = STAGES.D3;
         complaint.status = S.D3_REWORK;
+        complaint.stageDueAt = await computeStageDueAt(STAGES.D3, complaint, now);
         complaint.lastActivityAt = now;
         await complaint.save();
       }
@@ -676,6 +678,7 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
       if ([STAGES.D3, STAGES.D4].includes(complaint.stage) && complaint.status !== S.CLOSED) {
         complaint.stage = STAGES.D3;
         complaint.status = S.D3_REWORK;
+        complaint.stageDueAt = await computeStageDueAt(STAGES.D3, complaint, now);
         complaint.lastActivityAt = now;
         await complaint.save();
       }
@@ -811,6 +814,7 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
     if (complaint.stage === STAGES.D3 && allApproved) {
       complaint.stage = STAGES.D4;
       complaint.status = S.D4_IN_PROGRESS;
+      complaint.stageDueAt = await computeStageDueAt(STAGES.D4, complaint, now);
       complaint.lastActivityAt = now;
       await complaint.save();
       await dispatchMovedToD4Notifications(complaint);
@@ -950,6 +954,7 @@ export async function closeCapa(capaId, { effectivenessReview, isClosed }, { use
   if (complaint.status !== S.CLOSED && allClosed && allCapas.length > 0) {
     complaint.stage = STAGES.CLOSED;
     complaint.status = S.CLOSED;
+    complaint.stageDueAt = null;
     complaint.closedAt = new Date();
     complaint.set('d4.completedBy', user._id);
     complaint.set('d4.completedAt', new Date());
@@ -1129,6 +1134,7 @@ export async function startD4(complaintId, { user, permissions }) {
     }
     complaint.stage = STAGES.D4;
     complaint.status = S.D4_IN_PROGRESS;
+    complaint.stageDueAt = await computeStageDueAt(STAGES.D4, complaint, new Date());
     complaint.lastActivityAt = new Date();
     await complaint.save();
 
@@ -1143,6 +1149,7 @@ export async function closeComplaint(complaintId, body, { user, permissions }) {
   const complaint = await findVisible(complaintId, user, permissions);
   complaint.stage = STAGES.CLOSED;
   complaint.status = S.CLOSED;
+  complaint.stageDueAt = null;
   complaint.closedAt = new Date();
   complaint.closedBy = user._id;
   complaint.lastActivityAt = new Date();

@@ -61,6 +61,7 @@ export const complaintApi = {
   frpCandidates: () => data(api.get('/complaints/frp-candidates')),
   startD3: (id, body) => data(api.post(`/complaints/${id}/start-d3`, body)),
   requestSlaExtension: (id, body) => data(api.post(`/complaints/${id}/d2/sla-extension`, body)),
+  decideSlaExtension: (id, body) => data(api.post(`/complaints/${id}/d2/sla-extension/decision`, body)),
   frpAcknowledge: (id, body) => data(api.post(`/complaints/${id}/d2/frp-acknowledge`, body)),
   updateCopq: (id, body) => data(api.patch(`/complaints/${id}/d4/copq`, body)),
   updateCapaImplementation: (id, capaId, body) => data(api.patch(`/complaints/${id}/capa/${capaId}/implementation`, body)),

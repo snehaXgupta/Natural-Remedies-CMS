@@ -11,8 +11,9 @@ import * as workflow from './workflowService.js';
 import * as notifications from './notificationService.js';
 import * as audit from './auditService.js';
 import * as inApp from './inAppNotificationService.js';
-import { d2SlaExtensionRequest } from '../mail/templates.js';
-import { getFrpManager } from './d3ReviewService.js';
+import { d2SlaExtensionRequest, slaExtensionDecisionNotice } from '../mail/templates.js';
+import { getFrpManager } from './d3Service.js';
+import { getSlaConfig, addSlaHours } from './slaService.js';
 
 const who = (user, permissions, context) => ({ actor: user, permissions, context });
 
@@ -424,14 +425,37 @@ export async function complete(id, { idempotencyKey, remarks }, { user, permissi
 
 export async function requestSlaExtension(id, { hours, reason }, { user, permissions, context }) {
   const complaint = await findVisible(id, user, permissions);
+  const cfg = await getSlaConfig();
+  const maxHours = Number(cfg.maxExtensionHours) || 72;
+  if (!Number.isFinite(Number(hours)) || Number(hours) < 1) {
+    throw AppError.validation([{ field: 'hours', message: 'Enter at least 1 hour for the SLA extension.' }]);
+  }
+  if (Number(hours) > maxHours) {
+    throw AppError.validation([{ field: 'hours', message: `Maximum allowed SLA extension is ${maxHours} hours.` }]);
+  }
+
   complaint.set('d2.slaExtension', {
-    requestedHours: hours,
+    requestedHours: Number(hours),
     reason,
     requestedBy: user._id,
     requestedAt: new Date(),
     status: 'PENDING',
+    decidedBy: undefined,
+    decidedAt: undefined,
+    decisionRemarks: undefined,
   });
   await complaint.save();
+
+  await audit.record({
+    actor: user,
+    action: 'complaint.sla.extension_request',
+    entityType: 'Complaint',
+    entityId: complaint._id,
+    complaint: complaint._id,
+    summary: `Requested +${hours}h SLA extension (${complaint.stage})`,
+    after: { requestedHours: Number(hours), reason },
+    context,
+  });
 
   // Resolve FRP Manager using centralized logic (SOP Page 7, Step 12)
   const frpManager = await getFrpManager(complaint);
@@ -462,10 +486,95 @@ export async function requestSlaExtension(id, { hours, reason }, { user, permiss
     await inApp.createNotification({
       recipient: frpManager._id,
       complaint: complaint._id,
-      title: 'D2 SLA Extension Request',
+      title: 'SLA Extension Request',
       message: `${frp?.name || user.name || 'FRP'} requested ${hours} hours extension for ${complaint.complaintNumber}: ${reason || 'No reason specified'}`,
       link: `/complaints/${complaint._id}?tab=D2`,
     });
+  }
+
+  return getDetail(id, user, permissions);
+}
+
+export async function decideSlaExtension(id, { decision, remarks }, { user, permissions, context }) {
+  const complaint = await findVisible(id, user, permissions);
+  const ext = complaint.d2?.slaExtension;
+  if (!ext || ext.status !== 'PENDING') {
+    throw AppError.conflict('No pending SLA extension request found.');
+  }
+
+  const isAdmin = Boolean(permissions?.has?.(P.USERS_MANAGE) || user.roles?.includes('admin'));
+  const [frpManager, activeReviewer] = await Promise.all([
+    getFrpManager(complaint),
+    ComplaintAssignment.findOne({ complaint: complaint._id, role: 'REVIEWER', active: true }).lean(),
+  ]);
+  const isAuthorizedManager =
+    (frpManager && String(frpManager._id) === String(user._id)) ||
+    (activeReviewer && String(activeReviewer.assignee) === String(user._id));
+  const isSelfRequester = ext.requestedBy && String(ext.requestedBy) === String(user._id);
+
+  if (!isAdmin && (!isAuthorizedManager || isSelfRequester)) {
+    throw AppError.forbidden('Only the assigned FRP Manager or Administrator can approve or reject this SLA extension.');
+  }
+
+  const isApproved = String(decision || '').toUpperCase() === 'APPROVED';
+  const nextStatus = isApproved ? 'APPROVED' : 'REJECTED';
+  const now = new Date();
+  const note = remarks?.trim() || undefined;
+
+  complaint.set('d2.slaExtension.status', nextStatus);
+  complaint.set('d2.slaExtension.decidedBy', user._id);
+  complaint.set('d2.slaExtension.decidedAt', now);
+  if (note) complaint.set('d2.slaExtension.decisionRemarks', note);
+
+  if (isApproved) {
+    const cfg = await getSlaConfig();
+    const baseDue = complaint.stageDueAt && complaint.stageDueAt > now ? complaint.stageDueAt : now;
+    complaint.stageDueAt = addSlaHours(baseDue, Number(ext.requestedHours) || 0, Boolean(cfg.businessHoursOnly));
+  }
+  complaint.lastActivityAt = now;
+  await complaint.save();
+
+  await audit.record({
+    actor: user,
+    action: isApproved ? 'complaint.sla.extension_approve' : 'complaint.sla.extension_reject',
+    entityType: 'Complaint',
+    entityId: complaint._id,
+    complaint: complaint._id,
+    summary: `${isApproved ? 'Approved' : 'Rejected'} +${ext.requestedHours}h SLA extension`,
+    after: { status: nextStatus, ...(note ? { remarks: note } : {}), ...(complaint.stageDueAt ? { stageDueAt: complaint.stageDueAt } : {}) },
+    context,
+  });
+
+  const targetUserId = ext.requestedBy || complaint.frp;
+  if (targetUserId) {
+    const targetUser = await User.findById(targetUserId, { name: 1, email: 1 }).lean();
+    if (targetUser) {
+      await inApp.createNotification({
+        recipient: targetUser._id,
+        complaint: complaint._id,
+        title: `SLA Extension ${isApproved ? 'Approved' : 'Rejected'}`,
+        message: `${user.name} ${isApproved ? 'approved' : 'rejected'} your +${ext.requestedHours}h SLA extension request for ${complaint.complaintNumber}.`,
+        link: `/complaints/${complaint._id}?tab=sla`,
+      });
+      if (targetUser.email?.includes('@')) {
+        await notifications.enqueue({
+          type: 'SLA_EXTENSION_DECISION',
+          complaint: complaint._id,
+          recipient: targetUser.email,
+          recipientUser: targetUser._id,
+          dedupeKey: `SLA_EXT_DECISION:${complaint._id}:${ext.requestedAt?.toISOString() || now.toISOString()}:${nextStatus}`,
+          message: slaExtensionDecisionNotice(complaint, {
+            recipientName: targetUser.name,
+            managerName: user.name,
+            decision: nextStatus,
+            hours: ext.requestedHours,
+            remarks: note,
+            newDueAt: complaint.stageDueAt,
+          }),
+        });
+        notifications.nudge();
+      }
+    }
   }
 
   return getDetail(id, user, permissions);

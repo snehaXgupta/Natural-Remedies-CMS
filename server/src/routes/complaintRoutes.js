@@ -4,7 +4,7 @@ import * as n from '../controllers/notificationController.js';
 import * as d2 from '../controllers/d2Controller.js';
 import * as d3 from '../controllers/d3Controller.js';
 import { submitD3Body, analysisBody, causeBody, causePatch, rootCauseBody, rootCausePatch, capaBody, capaPatch, subIdParams } from '../validation/complaintSchemas.js';
-import { updateD2Body, assignFrpBody, stageActionBody } from '../validation/complaintSchemas.js';
+import { updateD2Body, assignFrpBody, stageActionBody, slaExtensionDecisionBody } from '../validation/complaintSchemas.js';
 import { acknowledgeBody } from '../validation/complaintSchemas.js';
 import { requirePermission, requireAnyPermission } from '../middleware/authorize.js';
 import { validate } from '../middleware/validate.js';
@@ -93,8 +93,9 @@ r.post('/:id/d3/reject', canView, requirePermission(P.COMPLAINT_D3_REVIEW), vali
 
 import * as d4 from '../controllers/d4Controller.js';
 
-// D2 SLA Extension & FRP Acknowledgement
+// SLA Extension & FRP Acknowledgement
 r.post('/:id/d2/sla-extension', canView, d2.requestSlaExtension);
+r.post('/:id/d2/sla-extension/decision', canView, validate({ params: idParams, body: slaExtensionDecisionBody }), d2.decideSlaExtension);
 r.post('/:id/d2/frp-acknowledge', canView, d2.frpAcknowledge);
 
 // D4 COPQ and CAPA Lifecycle

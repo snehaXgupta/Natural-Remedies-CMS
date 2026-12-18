@@ -503,17 +503,102 @@ function D1Tab({ detail, onSaved, refreshKey, onStartAcknowledge, startEditTrigg
 
 /* ---------------- Later-stage and SLA tabs ---------------- */
 
-function SlaTab({ complaint: c }) {
+function SlaTab({ complaint: c, detail, onSaved }) {
+  const notify = useToast();
+  const [busy, setBusy] = useState(false);
+  const sla = detail?.sla || {};
+  const ext = c.d2?.slaExtension;
+  const dueMs = c.stageDueAt ? new Date(c.stageDueAt).getTime() : null;
+  const isClosed = c.status === 'CLOSED';
+  const isOverdue = Boolean(dueMs && !isClosed && dueMs < Date.now());
+
+  const decideExtension = async (decision) => {
+    setBusy(true);
+    try {
+      const res = await complaintApi.decideSlaExtension(c._id, { decision });
+      notify(`SLA extension ${decision === 'APPROVED' ? 'approved' : 'rejected'}.`);
+      onSaved?.(res.data);
+    } catch (err) {
+      notify(readError(err).message, 'bad');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <div className="p-4 sm:p-5">
+    <div className="p-4 sm:p-5 space-y-4">
       <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 text-xs">
         <Item label="Registered">{formatDateTime(c.createdAt)}</Item>
         <Item label="Last activity">{formatDateTime(c.lastActivityAt)}</Item>
+        <Item label="Current stage">{c.stage} ({c.statusLabel || c.status})</Item>
+        <Item label="Configured stage SLA target">
+          {sla.targetHours
+            ? `${sla.targetHours}h (${sla.businessHoursOnly !== false ? 'Weekdays / business hours' : 'Calendar hours'})`
+            : <span className="text-ink-muted">—</span>}
+        </Item>
         <Item label="Current stage due">
-          {c.stageDueAt ? formatDateTime(c.stageDueAt) : <span className="text-ink-muted">No deadline. SLA rules are not configured yet.</span>}
+          {c.stageDueAt ? (
+            <span className="inline-flex items-center gap-2">
+              <span>{formatDateTime(c.stageDueAt)}</span>
+              {!isClosed && (
+                <span className={`px-2 py-0.5 rounded text-[11px] font-semibold ${isOverdue ? 'bg-red-100 text-red-800' : 'bg-emerald-100 text-emerald-800'}`}>
+                  {isOverdue ? 'Overdue' : 'Within SLA'}
+                </span>
+              )}
+            </span>
+          ) : isClosed ? (
+            <span className="text-ink-muted">Completed</span>
+          ) : (
+            <span className="text-ink-muted">No active deadline</span>
+          )}
         </Item>
         <Item label="Closed">{c.closedAt ? formatDateTime(c.closedAt) : <span className="text-ink-muted">Open</span>}</Item>
       </dl>
+
+      {ext?.status && (
+        <div className="rounded border border-slate-200 bg-amber-50/60 p-3.5 text-xs space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-slate-800">
+              SLA Extension Request (+{ext.requestedHours}h)
+            </span>
+            <div className="flex items-center gap-2">
+              {ext.status === 'PENDING' && detail?.can?.decideSlaExtension && (
+                <>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => decideExtension('APPROVED')}
+                    className="rounded bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
+                  >
+                    Approve
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => decideExtension('REJECTED')}
+                    className="rounded bg-rose-600 hover:bg-rose-700 disabled:opacity-50 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
+                  >
+                    Reject
+                  </button>
+                </>
+              )}
+              <span className={`px-2 py-0.5 rounded text-[11px] font-bold uppercase ${
+                ext.status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800' :
+                ext.status === 'REJECTED' ? 'bg-red-100 text-red-800' :
+                'bg-amber-100 text-amber-800'
+              }`}>
+                {ext.status}
+              </span>
+            </div>
+          </div>
+          <p className="text-slate-700">Reason: {ext.reason || '—'}</p>
+          {ext.decidedAt && (
+            <p className="text-slate-500">
+              {ext.status === 'APPROVED' ? 'Approved' : 'Rejected'} by {ext.decidedBy?.name || 'Manager'} on {formatDateTime(ext.decidedAt)}.
+            </p>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -866,10 +951,12 @@ export function ComplaintDetailPage() {
     e.preventDefault();
     try {
       setSavingExt(true);
-      await complaintApi.requestSlaExtension(c._id, { hours: Number(extHours), reason: extReason });
-      notify('D2 SLA extension request submitted to FRP manager.');
+      const res = await complaintApi.requestSlaExtension(c._id, { hours: Number(extHours), reason: extReason });
+      notify('SLA extension request submitted to FRP manager.');
       setExtensionModal(false);
-      refreshed({ ...detail, complaint: { ...c, d2: { ...c.d2, slaExtension: { requestedHours: Number(extHours), reason: extReason, status: 'PENDING' } } } });
+      setExtHours('');
+      setExtReason('');
+      refreshed(res.data);
     } catch (err) {
       notify(readError(err).message, 'bad');
     } finally {
@@ -1072,7 +1159,7 @@ export function ComplaintDetailPage() {
                       onClick={() => setExtensionModal(true)}
                       className="border-r border-slate-300 px-3.5 py-1.5 font-semibold text-[#0176d3] hover:bg-blue-50 transition-colors whitespace-nowrap cursor-pointer"
                     >
-                      D2 SLA Extension
+                      SLA Extension
                     </button>
                   )}
                 </>
@@ -1311,7 +1398,7 @@ export function ComplaintDetailPage() {
             )}
             {tab === 'sla' && (
               <div className="bg-white rounded border border-slate-200 p-4 sm:p-5 shadow-2xs">
-                <SlaTab complaint={c} />
+                <SlaTab complaint={c} detail={detail} onSaved={refreshed} />
               </div>
             )}
           </div>
@@ -1331,12 +1418,12 @@ export function ComplaintDetailPage() {
         </div>
       </div>
 
-      {/* D2 SLA Extension Pop-up Modal (SOP Page 7, Step 11) */}
+      {/* SLA Extension Pop-up Modal */}
       {extensionModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="bg-white rounded-md shadow-2xl max-w-lg w-full overflow-hidden border border-slate-300 text-xs">
             <div className="relative border-b border-slate-200 px-6 py-4">
-              <h3 className="text-base font-medium text-slate-800 text-center">Request D2 SLA Extension</h3>
+              <h3 className="text-base font-medium text-slate-800 text-center">Request SLA Extension</h3>
               <button
                 type="button"
                 onClick={() => setExtensionModal(false)}
@@ -1349,7 +1436,7 @@ export function ComplaintDetailPage() {
             <form onSubmit={handleRequestExtension} className="p-6 space-y-4">
               <div>
                 <label className="block text-xs font-normal text-slate-700 mb-1">
-                  <span className="text-red-600 font-bold mr-0.5">*</span>D2 SLA Extension Hours
+                  <span className="text-red-600 font-bold mr-0.5">*</span>SLA Extension Hours
                 </label>
                 <input
                   type="number"
@@ -1364,7 +1451,7 @@ export function ComplaintDetailPage() {
               </div>
               <div>
                 <label className="block text-xs font-normal text-slate-700 mb-1">
-                  <span className="text-red-600 font-bold mr-0.5">*</span>Reason for SLA Extension D2
+                  <span className="text-red-600 font-bold mr-0.5">*</span>Reason for SLA Extension
                 </label>
                 <textarea
                   rows={3}

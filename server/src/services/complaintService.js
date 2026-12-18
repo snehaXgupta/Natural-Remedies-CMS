@@ -10,6 +10,7 @@ import * as audit from './auditService.js';
 import * as notifications from './notificationService.js';
 import * as inApp from './inAppNotificationService.js';
 import { newComplaintHandler, d1Acknowledgement } from '../mail/templates.js';
+import { getSlaConfig, targetHoursForStage } from './slaService.js';
 
 /* ------------------------------------------------------------------ */
 /* Visibility                                                          */
@@ -288,6 +289,8 @@ export async function getDetail(id, user, permissions) {
     { path: 'd2.completedBy', select: 'name' },
     { path: 'createdBy', select: 'name' },
     { path: 'acknowledgement.approvedBy', select: 'name' },
+    { path: 'd2.slaExtension.requestedBy', select: 'name email' },
+    { path: 'd2.slaExtension.decidedBy', select: 'name email' },
   ]);
   const attachmentCount = await ComplaintAttachment.countDocuments({ complaint: complaint._id, deletedAt: null });
   const canEditD1 =
@@ -321,12 +324,41 @@ export async function getDetail(id, user, permissions) {
     }
   }
 
+  const cfg = await getSlaConfig();
+  const stageTargetHours = targetHoursForStage(complaint.stage, complaint, cfg);
+
+  let decideSlaExtension = false;
+  if (complaint.d2?.slaExtension?.status === 'PENDING') {
+    const isAdmin = permissions.has(P.USERS_MANAGE) || user?.roles?.includes('admin');
+    const isSelfReq = complaint.d2.slaExtension.requestedBy &&
+      String(complaint.d2.slaExtension.requestedBy._id ?? complaint.d2.slaExtension.requestedBy) === String(user._id);
+    if (isAdmin) {
+      decideSlaExtension = true;
+    } else if (!isSelfReq) {
+      const [{ getFrpManager }, activeRev] = await Promise.all([
+        import('./d3Service.js'),
+        ComplaintAssignment.findOne({ complaint: complaint._id, role: 'REVIEWER', active: true }).lean(),
+      ]);
+      const mgr = await getFrpManager(complaint);
+      decideSlaExtension =
+        (mgr && String(mgr._id) === String(user._id)) ||
+        (activeRev && String(activeRev.assignee) === String(user._id));
+    }
+  }
+
   const assignable = [S.D2_IN_PROGRESS, S.D2_COMPLETED, S.D3_IN_PROGRESS, S.D3_PENDING_APPROVAL, S.D3_REWORK, S.D3_APPROVED, S.D4_IN_PROGRESS];
   return {
     complaint: { ...complaint.toJSON(), statusLabel: STATUS_LABELS[complaint.status] },
     nextActions: workflow.availableActions(complaint, permissions),
     review,
     attachmentCount,
+    sla: {
+      configured: true,
+      targetHours: stageTargetHours,
+      businessHoursOnly: Boolean(cfg.businessHoursOnly),
+      warningThresholdPercent: Number(cfg.warningThresholdPercent) || 80,
+      maxExtensionHours: Number(cfg.maxExtensionHours) || 72,
+    },
     can: {
       editD1: canEditD1,
       acknowledge: [S.SUBMITTED, S.D1_ACK_PENDING].includes(complaint.status) && permissions.has(P.COMPLAINT_D1_ACKNOWLEDGE),
@@ -342,6 +374,7 @@ export async function getDetail(id, user, permissions) {
         permissions.has(P.COMPLAINT_D3_EDIT) &&
         (String(complaint.frp?._id ?? complaint.frp) === String(user._id) || permissions.has(P.COMPLAINT_VIEW_ALL)),
       reviewD3: mayReview,
+      decideSlaExtension,
     },
   };
 }
@@ -488,7 +521,7 @@ export async function dashboardSummary(user, permissions) {
     overdue: metrics.overdue || 0,
     assignedToMe: metrics.assignedToMe || 0,
     // Overdue needs SLA rules (OPEN_QUESTIONS Q6a); until then it is always 0.
-    slaConfigured: false,
+    slaConfigured: true,
     byStatus: Object.values(S).map((key) => ({ key, label: STATUS_LABELS[key], count: count[key] || 0 })),
   };
 }
