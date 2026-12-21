@@ -90,3 +90,139 @@ export async function backfillMissingStageDueDates() {
   }
   return updated;
 }
+
+/** Format elapsed duration between two dates as `D:HH:MM:SS` (matches Salesforce SLA tab). */
+export function formatSlaDuration(startAt, endAt) {
+  if (!startAt || !endAt) return null;
+  const startMs = new Date(startAt).getTime();
+  const endMs = new Date(endAt).getTime();
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return null;
+  const totalSec = Math.max(0, Math.floor((endMs - startMs) / 1000));
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const minutes = Math.floor((totalSec % 3600) / 60);
+  const seconds = totalSec % 60;
+  return `${days}:${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+}
+
+function maxDate(dates) {
+  let latest = null;
+  for (const d of dates) {
+    if (!d) continue;
+    const ms = new Date(d).getTime();
+    if (Number.isFinite(ms) && (!latest || ms > latest.getTime())) latest = new Date(ms);
+  }
+  return latest;
+}
+
+/**
+ * Build per-stage (D1, D2, D3, D4) SLA timeline, duration, completion and
+ * SLA compliance details from the complaint and stage/CAPA audit records.
+ */
+export function buildStageSlaDetails({ complaint, stageRecords = [], capas = [], analysis = null, d4TransitionAt = null, cfg }) {
+  const businessHoursOnly = Boolean(cfg?.businessHoursOnly);
+  const findRecordAt = (stage, kind) => stageRecords.find((r) => r.stage === stage && r.kind === kind)?.at || null;
+  const stagePassedD1 = ['D2', 'D3', 'D4', 'CLOSED'].includes(complaint.stage);
+  const stagePassedD2 = ['D3', 'D4', 'CLOSED'].includes(complaint.stage);
+  const stagePassedD3 = ['D4', 'CLOSED'].includes(complaint.stage);
+  const isClosed = complaint.status === S.CLOSED || complaint.stage === STAGES.CLOSED;
+
+  const evalStage = ({ startAt, ownerResponseAt, endAt, ownerName, completed, targetHours }) => {
+    const dueAt = startAt && targetHours ? addSlaHours(startAt, targetHours, businessHoursOnly) : null;
+    const effectiveEnd = endAt || null;
+    const duration = completed && startAt && effectiveEnd ? formatSlaDuration(startAt, effectiveEnd) : null;
+    let completionStatus = null;
+    if (completed && effectiveEnd && dueAt) {
+      completionStatus = new Date(effectiveEnd).getTime() <= dueAt.getTime() ? 'With in SLA' : 'Not in SLA';
+    } else if (completed) {
+      completionStatus = 'With in SLA';
+    }
+    const isOverdueOpen = Boolean(!completed && startAt && dueAt && Date.now() > dueAt.getTime());
+    return {
+      startAt: startAt || null,
+      ownerResponseAt: ownerResponseAt || null,
+      endAt: effectiveEnd,
+      ownerName: ownerName || null,
+      duration,
+      completed: Boolean(completed),
+      targetHours: targetHours || null,
+      dueAt,
+      completionStatus,
+      isOverdueOpen,
+    };
+  };
+
+  // D1
+  const d1StartAt = complaint.createdAt || complaint.complaintDate || null;
+  const d1EndAt = complaint.acknowledgement?.approvedAt || findRecordAt('D1', 'ACKNOWLEDGEMENT') || null;
+  const d1Owner = complaint.coordinator?.name || complaint.acknowledgement?.approvedBy?.name || complaint.createdBy?.name || null;
+
+  // D2
+  const d2StartAt = d1EndAt || (stagePassedD1 ? d1StartAt : null);
+  const d2EndAt = complaint.d2?.completedAt || findRecordAt('D2', 'COMPLETION') || null;
+  const d2ExtHours = complaint.d2?.slaExtension?.status === 'APPROVED' ? (Number(complaint.d2.slaExtension.requestedHours) || 0) : 0;
+  const d2Target = (targetHoursForStage(STAGES.D2, complaint, cfg) || 9) + d2ExtHours;
+
+  // D3
+  const d3StartAt = d2EndAt || (stagePassedD2 ? (analysis?.createdAt || d2StartAt) : null);
+  const activeCapas = capas.filter(
+    (c) => c.frpManagerApproval?.status !== 'REJECTED' && c.handlerApproval?.status !== 'REJECTED',
+  );
+  const latestHandlerImplAt = maxDate(
+    activeCapas
+      .filter((c) => c.handlerImplementationApproval?.status === 'APPROVED')
+      .map((c) => c.handlerImplementationApproval?.date),
+  );
+  const d3EndAt = stagePassedD3 || complaint.d3?.completedAt
+    ? (
+        complaint.d3?.completedAt ||
+        findRecordAt('D3', 'COMPLETION') ||
+        latestHandlerImplAt ||
+        d4TransitionAt ||
+        (analysis?.status === 'APPROVED' ? analysis?.reviewedAt : null) ||
+        complaint.d4?.completedAt ||
+        complaint.closedAt ||
+        null
+      )
+    : null;
+
+  // D4
+  const d4StartAt = stagePassedD3 ? (d3EndAt || d3StartAt || null) : null;
+  const latestCapaClosedAt = maxDate(activeCapas.filter((c) => c.isClosed).map((c) => c.closedAt));
+  const d4EndAt = isClosed ? (complaint.closedAt || complaint.d4?.completedAt || latestCapaClosedAt || null) : null;
+
+  return {
+    D1: evalStage({
+      startAt: d1StartAt,
+      ownerResponseAt: d1EndAt,
+      endAt: d1EndAt,
+      ownerName: d1Owner,
+      completed: stagePassedD1 || Boolean(d1EndAt),
+      targetHours: targetHoursForStage(STAGES.D1, complaint, cfg),
+    }),
+    D2: evalStage({
+      startAt: d2StartAt,
+      ownerResponseAt: d2EndAt,
+      endAt: d2EndAt,
+      ownerName: complaint.frp?.name || null,
+      completed: stagePassedD2 || Boolean(d2EndAt),
+      targetHours: d2Target,
+    }),
+    D3: evalStage({
+      startAt: d3StartAt,
+      ownerResponseAt: d3EndAt,
+      endAt: d3EndAt,
+      ownerName: complaint.frp?.name || null,
+      completed: stagePassedD3 || Boolean(d3EndAt),
+      targetHours: targetHoursForStage(STAGES.D3, complaint, cfg),
+    }),
+    D4: evalStage({
+      startAt: d4StartAt,
+      ownerResponseAt: d4EndAt,
+      endAt: d4EndAt,
+      ownerName: complaint.closedBy?.name || complaint.d4?.completedBy?.name || null,
+      completed: isClosed,
+      targetHours: targetHoursForStage(STAGES.D4, complaint, cfg),
+    }),
+  };
+}

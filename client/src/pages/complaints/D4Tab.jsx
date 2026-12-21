@@ -43,6 +43,10 @@ export function D4Tab({ complaint, onRefresh }) {
     user?.roles?.some((r) => ['admin', 'quality_head', 'quality_coordinator'].includes(r)) ||
       (complaint?.coordinator && String(complaint.coordinator?._id || complaint.coordinator) === String(user?._id))
   );
+  const canEditCopq = Boolean(
+    isQualityHeadOrHandlerOrAdmin ||
+      capas.some((c) => c.erp && String(c.erp?._id || c.erp) === String(user?._id))
+  );
   const totalCopq = (Number(copq.logisticsCost) || 0) + (Number(copq.testingCost) || 0) + (Number(copq.reprocessingCost) || 0);
 
   const loadData = async () => {
@@ -298,6 +302,7 @@ export function D4Tab({ complaint, onRefresh }) {
               type="number"
               min="0"
               step="0.01"
+              disabled={!canEditCopq}
               value={copq.logisticsCost}
               onChange={(e) => setCopq({ ...copq, logisticsCost: e.target.value })}
               className="w-full text-xs rounded border border-slate-300 px-3 py-2 focus:border-blue-500 focus:outline-none"
@@ -313,6 +318,7 @@ export function D4Tab({ complaint, onRefresh }) {
               type="number"
               min="0"
               step="0.01"
+              disabled={!canEditCopq}
               value={copq.testingCost}
               onChange={(e) => setCopq({ ...copq, testingCost: e.target.value })}
               className="w-full text-xs rounded border border-slate-300 px-3 py-2 focus:border-blue-500 focus:outline-none"
@@ -328,6 +334,7 @@ export function D4Tab({ complaint, onRefresh }) {
               type="number"
               min="0"
               step="0.01"
+              disabled={!canEditCopq}
               value={copq.reprocessingCost}
               onChange={(e) => setCopq({ ...copq, reprocessingCost: e.target.value })}
               className="w-full text-xs rounded border border-slate-300 px-3 py-2 focus:border-blue-500 focus:outline-none"
@@ -335,11 +342,13 @@ export function D4Tab({ complaint, onRefresh }) {
             />
           </div>
 
-          <div className="sm:col-span-3 flex justify-end pt-2">
-            <Button type="submit" disabled={savingCopq}>
-              {savingCopq ? 'Saving COPQ...' : 'Save COPQ Values'}
-            </Button>
-          </div>
+          {canEditCopq && (
+            <div className="sm:col-span-3 flex justify-end pt-2">
+              <Button type="submit" disabled={savingCopq}>
+                {savingCopq ? 'Saving COPQ...' : 'Save COPQ Values'}
+              </Button>
+            </div>
+          )}
         </form>
       </section>
 

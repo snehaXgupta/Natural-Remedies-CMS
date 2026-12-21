@@ -206,8 +206,19 @@ export async function getHandlerManager(complaint) {
   return null;
 }
 
+async function loadVisibleCapa(complaintId, capaId, user, permissions) {
+  const complaint = await findVisible(complaintId, user, permissions);
+  const capa = await CapaRecord.findOne({ _id: capaId, complaint: complaint._id, deletedAt: null });
+  if (!capa) throw AppError.notFound('CAPA record not found.');
+  return { complaint, capa };
+}
+
 export async function updateCopq(complaintId, { logisticsCost = 0, testingCost = 0, reprocessingCost = 0 }, { user, permissions }) {
   const complaint = await findVisible(complaintId, user, permissions);
+  const isErpOnComplaint = await CapaRecord.exists({ complaint: complaint._id, erp: user._id, deletedAt: null });
+  if (!isQualityHeadOrHandlerOrAdmin(complaint, user, permissions) && !isErpOnComplaint) {
+    throw AppError.forbidden('Only Quality Head, Complaint Handler, assigned ERP, or Admin can update COPQ.');
+  }
   const totalCost = Number(logisticsCost || 0) + Number(testingCost || 0) + Number(reprocessingCost || 0);
   complaint.set('d4.copq', {
     logisticsCost: Number(logisticsCost || 0),
@@ -220,10 +231,8 @@ export async function updateCopq(complaintId, { logisticsCost = 0, testingCost =
   return getDetail(complaintId, user, permissions);
 }
 
-export async function updateCapaImplementation(capaId, { actionImplemented, forwardForReview }, { user, permissions }) {
-  const capa = await CapaRecord.findById(capaId);
-  if (!capa) throw AppError.notFound('CAPA record not found.');
-  const complaint = await Complaint.findById(capa.complaint);
+export async function updateCapaImplementation(complaintId, capaId, { actionImplemented, forwardForReview }, { user, permissions }) {
+  const { complaint, capa } = await loadVisibleCapa(complaintId, capaId, user, permissions);
   const isRp = Boolean(capa.responsiblePerson && String(capa.responsiblePerson) === String(user._id));
   if (!isRp) {
     throw AppError.forbidden('Only the assigned Responsible Person can edit CAPA implementation and forward it for review.');
@@ -319,10 +328,8 @@ export async function updateCapaImplementation(capaId, { actionImplemented, forw
   return capa;
 }
 
-export async function decideImplementationApproval(capaId, { tier, decision, comments }, { user, permissions }) {
-  const capa = await CapaRecord.findById(capaId);
-  if (!capa) throw AppError.notFound('CAPA record not found.');
-  const complaint = await Complaint.findById(capa.complaint);
+export async function decideImplementationApproval(complaintId, capaId, { tier, decision, comments }, { user, permissions }) {
+  const { complaint, capa } = await loadVisibleCapa(complaintId, capaId, user, permissions);
   const rootCauseDoc = await ensureCapaRootCause(capa);
   const now = new Date();
   const isApproved = String(decision || '').toUpperCase() === 'APPROVED';
@@ -352,6 +359,8 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
     if (!isAdmin && !isFrp) {
       throw AppError.forbidden('Only the assigned First Responsible Person can review CAPA implementation.');
     }
+  } else {
+    throw AppError.badRequest('Invalid approval tier.');
   }
 
   // If FRP Manager review from Identified Root Cause table
@@ -815,8 +824,17 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
       complaint.stage = STAGES.D4;
       complaint.status = S.D4_IN_PROGRESS;
       complaint.stageDueAt = await computeStageDueAt(STAGES.D4, complaint, now);
+      complaint.set('d3.completedBy', user._id);
+      complaint.set('d3.completedAt', now);
       complaint.lastActivityAt = now;
       await complaint.save();
+      await ComplaintStageRecord.create({
+        complaint: complaint._id,
+        stage: 'D3',
+        kind: 'COMPLETION',
+        actor: user._id,
+        at: now,
+      }).catch(() => {});
       await dispatchMovedToD4Notifications(complaint);
     }
   }
@@ -824,10 +842,8 @@ export async function decideImplementationApproval(capaId, { tier, decision, com
   return capa;
 }
 
-export async function assignErp(capaId, { erpId, scheduleType, scheduleTimeline, scheduleFrequency }, { user, permissions, context }) {
-  const capa = await CapaRecord.findById(capaId);
-  if (!capa) throw AppError.notFound('CAPA record not found.');
-  const complaint = await Complaint.findById(capa.complaint);
+export async function assignErp(complaintId, capaId, { erpId, scheduleType, scheduleTimeline, scheduleFrequency }, { user, permissions, context }) {
+  const { complaint, capa } = await loadVisibleCapa(complaintId, capaId, user, permissions);
   if (!isQualityHeadOrHandlerOrAdmin(complaint, user, permissions)) {
     throw AppError.forbidden('Only the Quality Head, Complaint Handler, or Admin can assign the Effectiveness Responsible Person (ERP).');
   }
@@ -891,10 +907,8 @@ export async function assignErp(capaId, { erpId, scheduleType, scheduleTimeline,
   return capa;
 }
 
-export async function closeCapa(capaId, { effectivenessReview, isClosed }, { user, permissions }) {
-  const capa = await CapaRecord.findById(capaId);
-  if (!capa) throw AppError.notFound('CAPA record not found.');
-  const complaint = await Complaint.findById(capa.complaint);
+export async function closeCapa(complaintId, capaId, { effectivenessReview, isClosed }, { user, permissions }) {
+  const { complaint, capa } = await loadVisibleCapa(complaintId, capaId, user, permissions);
   const isAssignedErp = Boolean(capa.erp && String(capa.erp) === String(user._id));
   if (!isAssignedErp && !isQualityHeadOrHandlerOrAdmin(complaint, user, permissions)) {
     throw AppError.forbidden('Only the assigned Effectiveness Responsible Person (ERP), Quality Head, or Admin can review and close this CAPA.');
@@ -1132,11 +1146,21 @@ export async function startD4(complaintId, { user, permissions }) {
         'Cannot proceed to D4 until all CAPA implementations are approved by FRP and Complaint Handler.'
       );
     }
+    const now = new Date();
     complaint.stage = STAGES.D4;
     complaint.status = S.D4_IN_PROGRESS;
-    complaint.stageDueAt = await computeStageDueAt(STAGES.D4, complaint, new Date());
-    complaint.lastActivityAt = new Date();
+    complaint.stageDueAt = await computeStageDueAt(STAGES.D4, complaint, now);
+    complaint.set('d3.completedBy', user._id);
+    complaint.set('d3.completedAt', now);
+    complaint.lastActivityAt = now;
     await complaint.save();
+    await ComplaintStageRecord.create({
+      complaint: complaint._id,
+      stage: 'D3',
+      kind: 'COMPLETION',
+      actor: user._id,
+      at: now,
+    }).catch(() => {});
 
     // Dispatch D4 emails and notifications
     await dispatchMovedToD4Notifications(complaint);
@@ -1147,12 +1171,20 @@ export async function startD4(complaintId, { user, permissions }) {
 
 export async function closeComplaint(complaintId, body, { user, permissions }) {
   const complaint = await findVisible(complaintId, user, permissions);
+  if (!permissions?.has('complaint.close') && !isQualityHeadOrHandlerOrAdmin(complaint, user, permissions)) {
+    throw AppError.forbidden('Only Quality Head, Complaint Handler, or Admin can close a complaint.');
+  }
+  const now = new Date();
   complaint.stage = STAGES.CLOSED;
   complaint.status = S.CLOSED;
   complaint.stageDueAt = null;
-  complaint.closedAt = new Date();
+  complaint.closedAt = now;
   complaint.closedBy = user._id;
-  complaint.lastActivityAt = new Date();
+  if (!complaint.d4?.completedAt) {
+    complaint.set('d4.completedBy', user._id);
+    complaint.set('d4.completedAt', now);
+  }
+  complaint.lastActivityAt = now;
   await complaint.save();
 
   try {

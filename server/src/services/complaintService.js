@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { Complaint, ComplaintAssignment, ComplaintAttachment, AuditLog, RootCauseAnalysis, User, Department, CapaRecord, RootCause } from '../models/index.js';
+import { Complaint, ComplaintAssignment, ComplaintAttachment, AuditLog, RootCauseAnalysis, ComplaintStageRecord, User, Department, CapaRecord, RootCause } from '../models/index.js';
 import { STATUSES as S, STATUS_LABELS } from '../config/workflow.js';
 import { PERMISSIONS as P } from '../auth/permissions.js';
 import { AppError } from '../utils/AppError.js';
@@ -10,7 +10,7 @@ import * as audit from './auditService.js';
 import * as notifications from './notificationService.js';
 import * as inApp from './inAppNotificationService.js';
 import { newComplaintHandler, d1Acknowledgement } from '../mail/templates.js';
-import { getSlaConfig, targetHoursForStage } from './slaService.js';
+import { getSlaConfig, targetHoursForStage, buildStageSlaDetails } from './slaService.js';
 
 /* ------------------------------------------------------------------ */
 /* Visibility                                                          */
@@ -287,6 +287,9 @@ export async function getDetail(id, user, permissions) {
     { path: 'frp', select: 'name email designation' },
     { path: 'coordinator', select: 'name email designation' },
     { path: 'd2.completedBy', select: 'name' },
+    { path: 'd3.completedBy', select: 'name' },
+    { path: 'd4.completedBy', select: 'name' },
+    { path: 'closedBy', select: 'name' },
     { path: 'createdBy', select: 'name' },
     { path: 'acknowledgement.approvedBy', select: 'name' },
     { path: 'd2.slaExtension.requestedBy', select: 'name email' },
@@ -295,7 +298,10 @@ export async function getDetail(id, user, permissions) {
   const attachmentCount = await ComplaintAttachment.countDocuments({ complaint: complaint._id, deletedAt: null });
   const canEditD1 =
     [S.SUBMITTED, S.D1_ACK_PENDING].includes(complaint.status) &&
-    (permissions.has(P.COMPLAINT_D1_ACKNOWLEDGE) || permissions.has(P.COMPLAINT_CREATE_MANUAL));
+    (permissions.has(P.COMPLAINT_D1_ACKNOWLEDGE) ||
+      permissions.has(P.COMPLAINT_VIEW_ALL) ||
+      (permissions.has(P.COMPLAINT_CREATE_MANUAL) &&
+        String(complaint.createdBy?._id ?? complaint.createdBy) === String(user._id)));
 
   // D3 review state: who is reviewing, which version, and whether this user may decide.
   let review = null;
@@ -327,6 +333,32 @@ export async function getDetail(id, user, permissions) {
   const cfg = await getSlaConfig();
   const stageTargetHours = targetHoursForStage(complaint.stage, complaint, cfg);
 
+  const [stageRecords, slaCapas, slaAnalysis, d4TransitionLog] = await Promise.all([
+    ComplaintStageRecord.find({ complaint: complaint._id }).select('stage kind at').lean(),
+    CapaRecord.find({ complaint: complaint._id, deletedAt: null })
+      .select('frpManagerApproval.status handlerApproval.status handlerImplementationApproval.status handlerImplementationApproval.date isClosed closedAt')
+      .lean(),
+    RootCauseAnalysis.findOne({ complaint: complaint._id }).select('createdAt status reviewedAt').lean(),
+    ['D4', 'CLOSED'].includes(complaint.stage) && !complaint.d3?.completedAt
+      ? AuditLog.findOne({
+          complaint: complaint._id,
+          $or: [{ 'after.stage': 'D4' }, { 'after.status': 'D4_IN_PROGRESS' }],
+        })
+          .sort({ at: 1 })
+          .select('at')
+          .lean()
+      : Promise.resolve(null),
+  ]);
+
+  const stagesSla = buildStageSlaDetails({
+    complaint,
+    stageRecords,
+    capas: slaCapas,
+    analysis: slaAnalysis,
+    d4TransitionAt: d4TransitionLog?.at || null,
+    cfg,
+  });
+
   let decideSlaExtension = false;
   if (complaint.d2?.slaExtension?.status === 'PENDING') {
     const isAdmin = permissions.has(P.USERS_MANAGE) || user?.roles?.includes('admin');
@@ -355,9 +387,16 @@ export async function getDetail(id, user, permissions) {
     sla: {
       configured: true,
       targetHours: stageTargetHours,
+      stageTargets: {
+        D1: targetHoursForStage('D1', complaint, cfg),
+        D2: targetHoursForStage('D2', complaint, cfg),
+        D3: targetHoursForStage('D3', complaint, cfg),
+        D4: targetHoursForStage('D4', complaint, cfg),
+      },
       businessHoursOnly: Boolean(cfg.businessHoursOnly),
       warningThresholdPercent: Number(cfg.warningThresholdPercent) || 80,
       maxExtensionHours: Number(cfg.maxExtensionHours) || 72,
+      stages: stagesSla,
     },
     can: {
       editD1: canEditD1,
@@ -393,6 +432,10 @@ export async function updateD1(id, { version, ...input }, { user, permissions, c
     throw AppError.forbidden();
   }
   const complaint = await findVisible(id, user, permissions);
+  const isCreator = String(complaint.createdBy?._id ?? complaint.createdBy) === String(user._id);
+  if (!permissions.has(P.COMPLAINT_D1_ACKNOWLEDGE) && !permissions.has(P.COMPLAINT_VIEW_ALL) && !isCreator) {
+    throw AppError.forbidden('Only the creator or Complaint Handler can edit D1 details.');
+  }
   if (![S.SUBMITTED, S.D1_ACK_PENDING].includes(complaint.status)) {
     throw AppError.conflict('D1 details are locked once the complaint has been acknowledged.');
   }

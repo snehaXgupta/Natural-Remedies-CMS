@@ -94,17 +94,17 @@ r.post('/:id/d3/reject', canView, requirePermission(P.COMPLAINT_D3_REVIEW), vali
 import * as d4 from '../controllers/d4Controller.js';
 
 // SLA Extension & FRP Acknowledgement
-r.post('/:id/d2/sla-extension', canView, d2.requestSlaExtension);
+r.post('/:id/d2/sla-extension', canView, validate({ params: idParams }), d2.requestSlaExtension);
 r.post('/:id/d2/sla-extension/decision', canView, validate({ params: idParams, body: slaExtensionDecisionBody }), d2.decideSlaExtension);
-r.post('/:id/d2/frp-acknowledge', canView, d2.frpAcknowledge);
+r.post('/:id/d2/frp-acknowledge', canView, validate({ params: idParams }), d2.frpAcknowledge);
 
 // D4 COPQ and CAPA Lifecycle
-r.patch('/:id/d4/copq', canView, d4.updateCopq);
-r.patch('/:id/capa/:capaId/implementation', canView, d4.updateCapaImplementation);
-r.post('/:id/capa/:capaId/implementation-decision', canView, d4.decideImplementationApproval);
-r.post('/:id/capa/:capaId/erp', canView, d4.assignErp);
-r.post('/:id/capa/:capaId/close', canView, d4.closeCapa);
-r.post('/:id/d4/start', canView, d4.startD4);
-r.post('/:id/close', canView, d4.closeComplaint);
+r.patch('/:id/d4/copq', canView, validate({ params: idParams }), d4.updateCopq);
+r.patch('/:id/capa/:capaId/implementation', canView, validate({ params: subIdParams('capaId') }), d4.updateCapaImplementation);
+r.post('/:id/capa/:capaId/implementation-decision', canView, validate({ params: subIdParams('capaId') }), d4.decideImplementationApproval);
+r.post('/:id/capa/:capaId/erp', canView, validate({ params: subIdParams('capaId') }), d4.assignErp);
+r.post('/:id/capa/:capaId/close', canView, validate({ params: subIdParams('capaId') }), d4.closeCapa);
+r.post('/:id/d4/start', canView, validate({ params: idParams }), d4.startD4);
+r.post('/:id/close', canView, validate({ params: idParams }), d4.closeComplaint);
 
 export default r;

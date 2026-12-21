@@ -161,11 +161,11 @@ function SfFieldRow({ left, right }) {
   );
 }
 
-function SfFieldItem({ label, apiName, value, onEdit, canEdit = true, customValue }) {
+function SfFieldItem({ label, apiName, value, onEdit, canEdit = true, customValue, wrapLabel = false }) {
   return (
     <div className="flex items-center justify-between px-4 py-2 hover:bg-slate-50/80 group transition-colors min-h-[38px]">
       <div className="flex items-start sm:items-center gap-2 sm:gap-3 min-w-0 flex-1">
-        <div className="w-44 sm:w-52 shrink-0 text-slate-600 font-medium text-xs truncate">
+        <div className={`w-44 sm:w-52 shrink-0 text-slate-600 font-medium text-xs ${wrapLabel ? 'leading-snug' : 'truncate'}`}>
           <span>{label}</span>
         </div>
         <div className={`text-slate-900 font-normal text-xs flex-1 min-w-0 ${customValue ? '' : 'truncate'}`}>
@@ -503,14 +503,68 @@ function D1Tab({ detail, onSaved, refreshKey, onStartAcknowledge, startEditTrigg
 
 /* ---------------- Later-stage and SLA tabs ---------------- */
 
+function SlaCompletedTick({ done }) {
+  if (done) {
+    return <Check className="h-3.5 w-3.5 text-slate-800 stroke-[2.5]" aria-label="Completed" />;
+  }
+  return <span className="inline-block w-3.5 h-3.5 rounded-xs border border-slate-300 bg-slate-50 align-middle" aria-label="Pending" />;
+}
+
+function SlaStatusText({ stage }) {
+  if (stage?.completionStatus) {
+    const ok = stage.completionStatus === 'With in SLA';
+    return (
+      <span className={`font-medium ${ok ? 'text-emerald-700' : 'text-rose-700'}`}>
+        {stage.completionStatus}
+      </span>
+    );
+  }
+  if (stage?.startAt && !stage?.completed) {
+    return (
+      <span className={`font-medium ${stage.isOverdueOpen ? 'text-rose-700' : 'text-slate-600'}`}>
+        {stage.isOverdueOpen ? 'Not in SLA (In Progress)' : 'In Progress'}
+        {stage.dueAt ? ` · Due ${formatSfDateTime(stage.dueAt)}` : ''}
+      </span>
+    );
+  }
+  return null;
+}
+
 function SlaTab({ complaint: c, detail, onSaved }) {
   const notify = useToast();
   const [busy, setBusy] = useState(false);
   const sla = detail?.sla || {};
+  const stages = sla.stages || {};
   const ext = c.d2?.slaExtension;
   const dueMs = c.stageDueAt ? new Date(c.stageDueAt).getTime() : null;
   const isClosed = c.status === 'CLOSED';
   const isOverdue = Boolean(dueMs && !isClosed && dueMs < Date.now());
+
+  const d1 = stages.D1 || {
+    startAt: c.createdAt || c.complaintDate,
+    ownerResponseAt: c.acknowledgement?.approvedAt || null,
+    endAt: c.acknowledgement?.approvedAt || null,
+    ownerName: c.coordinator?.name || c.acknowledgement?.approvedBy?.name || c.createdBy?.name || null,
+    completed: Boolean(c.acknowledgement?.approvedAt) || ['D2', 'D3', 'D4', 'CLOSED'].includes(c.stage),
+  };
+  const d2 = stages.D2 || {
+    startAt: c.acknowledgement?.approvedAt || null,
+    ownerResponseAt: c.d2?.completedAt || null,
+    endAt: c.d2?.completedAt || null,
+    completed: Boolean(c.d2?.completedAt) || ['D3', 'D4', 'CLOSED'].includes(c.stage),
+  };
+  const d3 = stages.D3 || {
+    startAt: c.d2?.completedAt || null,
+    ownerResponseAt: c.d3?.completedAt || null,
+    endAt: c.d3?.completedAt || null,
+    completed: Boolean(c.d3?.completedAt) || ['D4', 'CLOSED'].includes(c.stage),
+  };
+  const d4 = stages.D4 || {
+    startAt: c.d3?.completedAt || null,
+    ownerResponseAt: isClosed ? (c.closedAt || c.d4?.completedAt || null) : null,
+    endAt: isClosed ? (c.closedAt || c.d4?.completedAt || null) : null,
+    completed: isClosed,
+  };
 
   const decideExtension = async (decision) => {
     setBusy(true);
@@ -526,77 +580,326 @@ function SlaTab({ complaint: c, detail, onSaved }) {
   };
 
   return (
-    <div className="p-4 sm:p-5 space-y-4">
-      <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 text-xs">
-        <Item label="Registered">{formatDateTime(c.createdAt)}</Item>
-        <Item label="Last activity">{formatDateTime(c.lastActivityAt)}</Item>
-        <Item label="Current stage">{c.stage} ({c.statusLabel || c.status})</Item>
-        <Item label="Configured stage SLA target">
-          {sla.targetHours
-            ? `${sla.targetHours}h (${sla.businessHoursOnly !== false ? 'Weekdays / business hours' : 'Calendar hours'})`
-            : <span className="text-ink-muted">—</span>}
-        </Item>
-        <Item label="Current stage due">
-          {c.stageDueAt ? (
-            <span className="inline-flex items-center gap-2">
-              <span>{formatDateTime(c.stageDueAt)}</span>
-              {!isClosed && (
-                <span className={`px-2 py-0.5 rounded text-[11px] font-semibold ${isOverdue ? 'bg-red-100 text-red-800' : 'bg-emerald-100 text-emerald-800'}`}>
-                  {isOverdue ? 'Overdue' : 'Within SLA'}
-                </span>
-              )}
+    <div className="divide-y divide-slate-200/80">
+      {/* Compact live SLA banner */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-slate-50/70 text-xs">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-600">
+          <span>
+            <strong className="text-slate-800">Current Stage:</strong>{' '}
+            {isClosed ? 'Closed' : `${c.stage} (${c.statusLabel || c.status})`}
+          </span>
+          {!isClosed && c.stageDueAt && (
+            <span className="inline-flex items-center gap-1.5">
+              <strong className="text-slate-800">Due:</strong> {formatSfDateTime(c.stageDueAt)}
+              <span className={`px-2 py-0.5 rounded text-[11px] font-semibold ${isOverdue ? 'bg-red-100 text-red-800' : 'bg-emerald-100 text-emerald-800'}`}>
+                {isOverdue ? 'Overdue' : 'Within SLA'}
+              </span>
             </span>
-          ) : isClosed ? (
-            <span className="text-ink-muted">Completed</span>
-          ) : (
-            <span className="text-ink-muted">No active deadline</span>
           )}
-        </Item>
-        <Item label="Closed">{c.closedAt ? formatDateTime(c.closedAt) : <span className="text-ink-muted">Open</span>}</Item>
-      </dl>
+        </div>
+        {sla.stageTargets && (
+          <span className="text-[11px] text-slate-500">
+            SLA Targets ({sla.businessHoursOnly !== false ? 'Weekdays' : '24x7'}): D1 {sla.stageTargets.D1}h · D2 {d2.targetHours || sla.stageTargets.D2}h · D3 {sla.stageTargets.D3}h · D4 {sla.stageTargets.D4}h
+          </span>
+        )}
+      </div>
+
+      {/* D1 Accordion */}
+      <SfSection title="D1">
+        <SfFieldRow
+          left={
+            <SfFieldItem
+              label="D1 Start Date"
+              wrapLabel
+              canEdit={false}
+              value={d1.startAt ? formatSfDateTime(d1.startAt) : ''}
+            />
+          }
+          right={
+            <SfFieldItem
+              label="Owner"
+              wrapLabel
+              canEdit={false}
+              customValue={
+                d1.ownerName ? (
+                  <div className="flex items-center gap-1.5">
+                    <span className="inline-flex items-center justify-center h-4 w-4 rounded bg-[#0176d3] text-white shrink-0 shadow-2xs">
+                      <User className="h-2.5 w-2.5" />
+                    </span>
+                    <span className="text-blue-600 font-medium">{d1.ownerName}</span>
+                  </div>
+                ) : null
+              }
+            />
+          }
+        />
+        <SfFieldRow
+          left={
+            <SfFieldItem
+              label="Response Time of Process Owner -D1"
+              wrapLabel
+              canEdit={false}
+              value={d1.ownerResponseAt ? formatSfDateTime(d1.ownerResponseAt) : ''}
+            />
+          }
+          right={
+            <SfFieldItem
+              label="D1 Duration"
+              wrapLabel
+              canEdit={false}
+              value={d1.duration || ''}
+            />
+          }
+        />
+        <SfFieldRow
+          left={
+            <SfFieldItem
+              label="D1 End Date"
+              wrapLabel
+              canEdit={false}
+              value={d1.endAt ? formatSfDateTime(d1.endAt) : ''}
+            />
+          }
+          right={
+            <SfFieldItem
+              label="D1 completed"
+              wrapLabel
+              canEdit={false}
+              customValue={<SlaCompletedTick done={d1.completed} />}
+            />
+          }
+        />
+        <SfFieldRow
+          left={null}
+          right={
+            <SfFieldItem
+              label="D1 Completion Status"
+              wrapLabel
+              canEdit={false}
+              customValue={<SlaStatusText stage={d1} />}
+            />
+          }
+        />
+      </SfSection>
+
+      {/* D2 Accordion */}
+      <SfSection title="D2">
+        <SfFieldRow
+          left={
+            <SfFieldItem
+              label="D2 Start Date"
+              wrapLabel
+              canEdit={false}
+              value={d2.startAt ? formatSfDateTime(d2.startAt) : ''}
+            />
+          }
+          right={
+            <SfFieldItem
+              label="D2 Duration"
+              wrapLabel
+              canEdit={false}
+              value={d2.duration || ''}
+            />
+          }
+        />
+        <SfFieldRow
+          left={
+            <SfFieldItem
+              label="Process Owner Response End-D2"
+              wrapLabel
+              canEdit={false}
+              value={d2.ownerResponseAt ? formatSfDateTime(d2.ownerResponseAt) : ''}
+            />
+          }
+          right={
+            <SfFieldItem
+              label="D2 Completion Status"
+              wrapLabel
+              canEdit={false}
+              customValue={<SlaStatusText stage={d2} />}
+            />
+          }
+        />
+        <SfFieldRow
+          left={
+            <SfFieldItem
+              label="D2 End Date"
+              wrapLabel
+              canEdit={false}
+              value={d2.endAt ? formatSfDateTime(d2.endAt) : ''}
+            />
+          }
+          right={
+            <SfFieldItem
+              label="D2 completed"
+              wrapLabel
+              canEdit={false}
+              customValue={<SlaCompletedTick done={d2.completed} />}
+            />
+          }
+        />
+      </SfSection>
+
+      {/* D3 Accordion */}
+      <SfSection title="D3">
+        <SfFieldRow
+          left={
+            <SfFieldItem
+              label="D3 Start Date"
+              wrapLabel
+              canEdit={false}
+              value={d3.startAt ? formatSfDateTime(d3.startAt) : ''}
+            />
+          }
+          right={
+            <SfFieldItem
+              label="D3 Duration"
+              wrapLabel
+              canEdit={false}
+              value={d3.duration || ''}
+            />
+          }
+        />
+        <SfFieldRow
+          left={
+            <SfFieldItem
+              label="Process Owner Response End Time-D3"
+              wrapLabel
+              canEdit={false}
+              value={d3.ownerResponseAt ? formatSfDateTime(d3.ownerResponseAt) : ''}
+            />
+          }
+          right={
+            <SfFieldItem
+              label="D3 completed"
+              wrapLabel
+              canEdit={false}
+              customValue={<SlaCompletedTick done={d3.completed} />}
+            />
+          }
+        />
+        <SfFieldRow
+          left={
+            <SfFieldItem
+              label="D3 End Date"
+              wrapLabel
+              canEdit={false}
+              value={d3.endAt ? formatSfDateTime(d3.endAt) : ''}
+            />
+          }
+          right={
+            <SfFieldItem
+              label="D3 Completion Status"
+              wrapLabel
+              canEdit={false}
+              customValue={<SlaStatusText stage={d3} />}
+            />
+          }
+        />
+      </SfSection>
+
+      {/* D4 Accordion */}
+      <SfSection title="D4">
+        <SfFieldRow
+          left={
+            <SfFieldItem
+              label="D4 Start Date"
+              wrapLabel
+              canEdit={false}
+              value={d4.startAt ? formatSfDateTime(d4.startAt) : ''}
+            />
+          }
+          right={
+            <SfFieldItem
+              label="D4 Duration"
+              wrapLabel
+              canEdit={false}
+              value={d4.duration || ''}
+            />
+          }
+        />
+        <SfFieldRow
+          left={
+            <SfFieldItem
+              label="Process Owner Response End Time -D4"
+              wrapLabel
+              canEdit={false}
+              value={d4.ownerResponseAt ? formatSfDateTime(d4.ownerResponseAt) : ''}
+            />
+          }
+          right={
+            <SfFieldItem
+              label="D4 completed"
+              wrapLabel
+              canEdit={false}
+              customValue={<SlaCompletedTick done={d4.completed} />}
+            />
+          }
+        />
+        <SfFieldRow
+          left={
+            <SfFieldItem
+              label="D4 End Date"
+              wrapLabel
+              canEdit={false}
+              value={d4.endAt ? formatSfDateTime(d4.endAt) : ''}
+            />
+          }
+          right={
+            <SfFieldItem
+              label="D4 Completion Status"
+              wrapLabel
+              canEdit={false}
+              customValue={<SlaStatusText stage={d4} />}
+            />
+          }
+        />
+      </SfSection>
 
       {ext?.status && (
-        <div className="rounded border border-slate-200 bg-amber-50/60 p-3.5 text-xs space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-semibold text-slate-800">
-              SLA Extension Request (+{ext.requestedHours}h)
-            </span>
-            <div className="flex items-center gap-2">
-              {ext.status === 'PENDING' && detail?.can?.decideSlaExtension && (
-                <>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => decideExtension('APPROVED')}
-                    className="rounded bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
-                  >
-                    Approve
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => decideExtension('REJECTED')}
-                    className="rounded bg-rose-600 hover:bg-rose-700 disabled:opacity-50 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
-                  >
-                    Reject
-                  </button>
-                </>
-              )}
-              <span className={`px-2 py-0.5 rounded text-[11px] font-bold uppercase ${
-                ext.status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800' :
-                ext.status === 'REJECTED' ? 'bg-red-100 text-red-800' :
-                'bg-amber-100 text-amber-800'
-              }`}>
-                {ext.status}
+        <div className="p-4">
+          <div className="rounded border border-slate-200 bg-amber-50/60 p-3.5 text-xs space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-slate-800">
+                SLA Extension Request (+{ext.requestedHours}h)
               </span>
+              <div className="flex items-center gap-2">
+                {ext.status === 'PENDING' && detail?.can?.decideSlaExtension && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => decideExtension('APPROVED')}
+                      className="rounded bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
+                    >
+                      Approve
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => decideExtension('REJECTED')}
+                      className="rounded bg-rose-600 hover:bg-rose-700 disabled:opacity-50 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
+                    >
+                      Reject
+                    </button>
+                  </>
+                )}
+                <span className={`px-2 py-0.5 rounded text-[11px] font-bold uppercase ${
+                  ext.status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800' :
+                  ext.status === 'REJECTED' ? 'bg-red-100 text-red-800' :
+                  'bg-amber-100 text-amber-800'
+                }`}>
+                  {ext.status}
+                </span>
+              </div>
             </div>
+            <p className="text-slate-700">Reason: {ext.reason || '—'}</p>
+            {ext.decidedAt && (
+              <p className="text-slate-500">
+                {ext.status === 'APPROVED' ? 'Approved' : 'Rejected'} by {ext.decidedBy?.name || 'Manager'} on {formatSfDateTime(ext.decidedAt)}.
+              </p>
+            )}
           </div>
-          <p className="text-slate-700">Reason: {ext.reason || '—'}</p>
-          {ext.decidedAt && (
-            <p className="text-slate-500">
-              {ext.status === 'APPROVED' ? 'Approved' : 'Rejected'} by {ext.decidedBy?.name || 'Manager'} on {formatDateTime(ext.decidedAt)}.
-            </p>
-          )}
         </div>
       )}
     </div>
@@ -1397,7 +1700,7 @@ export function ComplaintDetailPage() {
               </div>
             )}
             {tab === 'sla' && (
-              <div className="bg-white rounded border border-slate-200 p-4 sm:p-5 shadow-2xs">
+              <div className="bg-white rounded border border-slate-200 shadow-2xs overflow-hidden">
                 <SlaTab complaint={c} detail={detail} onSaved={refreshed} />
               </div>
             )}

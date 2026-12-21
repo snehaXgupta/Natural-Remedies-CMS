@@ -425,6 +425,10 @@ export async function complete(id, { idempotencyKey, remarks }, { user, permissi
 
 export async function requestSlaExtension(id, { hours, reason }, { user, permissions, context }) {
   const complaint = await findVisible(id, user, permissions);
+  const isFrp = Boolean(complaint.frp && String(complaint.frp) === String(user._id));
+  if (!isFrp && !permissions.has(P.COMPLAINT_VIEW_ALL)) {
+    throw AppError.forbidden('Only the assigned First Responsible Person, Complaint Handler, or Admin can request an SLA extension.');
+  }
   const cfg = await getSlaConfig();
   const maxHours = Number(cfg.maxExtensionHours) || 72;
   if (!Number.isFinite(Number(hours)) || Number(hours) < 1) {
@@ -618,6 +622,13 @@ export async function frpAcknowledge(id, { comments }, { user, permissions, cont
  * Manually trigger or re-send the Step 8.b assignment email to the assigned FRP.
  */
 export async function sendFrpEmail(id, { user, permissions, context }) {
+  if (
+    !permissions.has(P.COMPLAINT_ASSIGN) &&
+    !permissions.has(P.USERS_MANAGE) &&
+    !(permissions.has(P.COMPLAINT_VIEW_ALL) && permissions.has(P.COMPLAINT_D2_EDIT))
+  ) {
+    throw AppError.forbidden('Only the Complaint Handler or Admin can send the FRP assignment email.');
+  }
   const complaint = await findVisible(id, user, permissions);
   if (!complaint.frp) {
     throw AppError.badRequest('No First Responsible Person assigned to this complaint yet.');

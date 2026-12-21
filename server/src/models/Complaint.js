@@ -99,6 +99,12 @@ const complaintSchema = new Schema(
       completedAt: { type: Date },
     },
 
+    // ---- D3 ----
+    d3: {
+      completedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+      completedAt: { type: Date },
+    },
+
     // ---- D4 ----
     d4: {
       copq: {
@@ -120,6 +126,7 @@ const complaintSchema = new Schema(
     status: { type: String, enum: Object.values(STATUSES), default: STATUSES.SUBMITTED, required: true },
     stageDueAt: { type: Date }, // set once SLA rules are confirmed
     closedAt: { type: Date },
+    closedBy: { type: Schema.Types.ObjectId, ref: 'User' },
 
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' }, // null for WhatsApp
     lastActivityAt: { type: Date, default: Date.now },
