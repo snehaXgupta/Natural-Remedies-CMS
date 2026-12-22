@@ -20,7 +20,7 @@ const attachmentSchema = new Schema(
     sizeBytes: { type: Number, required: true, min: 0 },
     sha256: { type: String },
     source: { type: String, enum: ['upload', 'whatsapp'], default: 'upload' },
-    sourceFormat: { type: String, enum: ['url', 'base64', 'file'], default: 'file' },
+    sourceFormat: { type: String, enum: ['url', 'base64', 'hex', 'file'], default: 'file' },
     sourceUrl: { type: String, trim: true, maxlength: 2048 },
     uploadedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     deletedAt: { type: Date },
