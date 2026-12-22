@@ -87,6 +87,20 @@ function looksLikeNewMediaToken(str) {
 export function splitMediaItems(raw) {
   const trimmed = String(raw || '').trim();
   if (!trimmed) return [];
+
+  // Handle JSON-stringified arrays or objects sent inside string fields (e.g. '["https://...","https://..."]')
+  if ((trimmed.startsWith('[') && trimmed.endsWith(']')) || (trimmed.startsWith('{') && trimmed.endsWith('}'))) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) {
+        return parsed.flatMap((el) => (typeof el === 'string' ? splitMediaItems(el) : el ? [el] : []));
+      }
+      if (parsed && typeof parsed === 'object') return [parsed];
+    } catch {
+      // Fall through to comma splitting
+    }
+  }
+
   if (!trimmed.includes(',')) return [trimmed];
 
   const parts = trimmed.split(',').map((s) => s.trim()).filter(Boolean);
@@ -112,23 +126,13 @@ export function splitMediaItems(raw) {
  * attachment on the complaint via storeSystemAttachments.
  */
 async function processIncomingMedia(complaint, data) {
-  const candidates = [
-    data.whatsappmedia,
-    data.whatsappMedia,
-    data.media,
-    data.mediaUrl,
-    data.mediaUrls,
-    data.attachment,
-    data.attachments,
-    data.file,
-    data.files,
-    data.image,
-    data.images,
-    data.imageUrl,
-    data.base64,
-    data.hex,
-    data.hexData,
-  ];
+  const candidates = [];
+  for (const [k, v] of Object.entries(data || {})) {
+    if (!v) continue;
+    if (/^(whatsapp_?media|media|attachment|file|image|base64|hex)/i.test(k)) {
+      candidates.push(v);
+    }
+  }
 
   const rawList = [];
   for (const item of candidates) {
@@ -145,7 +149,10 @@ async function processIncomingMedia(complaint, data) {
     }
   }
 
-  if (rawList.length === 0) return { stored: 0, rejected: [] };
+  if (rawList.length === 0) {
+    logger.info({ complaintNumber: complaint.complaintNumber, payloadKeys: Object.keys(data || {}) }, 'No incoming WhatsApp media items detected in payload');
+    return { stored: 0, rejected: [] };
+  }
 
   const files = [];
   let index = 1;
@@ -249,13 +256,19 @@ async function processIncomingMedia(complaint, data) {
       if (!buffer || buffer.length === 0) continue;
 
       const detected = detectMimeAndExt(buffer, headerMime);
-      if (!path.extname(originalName)) {
+      const validExtsForMime = {
+        'image/jpeg': ['.jpg', '.jpeg'],
+        'image/png': ['.png'],
+        'image/webp': ['.webp'],
+        'application/pdf': ['.pdf'],
+      }[detected.mimetype];
+      const ext = path.extname(originalName).toLowerCase();
+      if (!ext) {
         originalName = `${originalName}${detected.ext}`;
-      } else {
-        const ext = path.extname(originalName).toLowerCase();
-        if (!['.jpg', '.jpeg', '.png', '.webp', '.pdf', '.docx', '.xlsx'].includes(ext)) {
-          originalName = `${originalName}${detected.ext}`;
-        }
+      } else if (validExtsForMime && !validExtsForMime.includes(ext)) {
+        originalName = `${originalName.slice(0, -ext.length)}${detected.ext}`;
+      } else if (!['.jpg', '.jpeg', '.png', '.webp', '.pdf', '.docx', '.xlsx'].includes(ext)) {
+        originalName = `${originalName}${detected.ext}`;
       }
 
       logger.info(
@@ -444,8 +457,13 @@ export async function captureComplaintWebhook(req, res) {
       const mediaResult = await processIncomingMedia(created, data);
       if (mediaResult.stored > 0) {
         logger.info(
-          { complaintId: created._id, storedCount: mediaResult.stored },
+          { complaintId: created._id, complaintNumber: created.complaintNumber, storedCount: mediaResult.stored, rejected: mediaResult.rejected },
           'Successfully attached WhatsApp media to complaint'
+        );
+      } else if (mediaResult.rejected?.length) {
+        logger.warn(
+          { complaintId: created._id, complaintNumber: created.complaintNumber, rejected: mediaResult.rejected },
+          'WhatsApp media items were rejected during validation'
         );
       }
     } catch (mediaErr) {
