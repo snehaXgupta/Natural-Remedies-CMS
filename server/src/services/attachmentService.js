@@ -58,7 +58,7 @@ export async function list(complaintId, user, permissions) {
   const complaint = await findVisible(complaintId, user, permissions, { lean: true });
   return ComplaintAttachment.find({ complaint: complaint._id, deletedAt: null })
     .sort({ createdAt: -1 })
-    .select('stage originalName mimeType sizeBytes source uploadedBy createdAt')
+    .select('stage originalName mimeType sizeBytes source sourceFormat sourceUrl uploadedBy createdAt')
     .populate('uploadedBy', 'name')
     .lean();
 }
@@ -94,6 +94,7 @@ export async function upload(complaintId, files, { stage, user, permissions, con
         mimeType: file.mimetype,
         sizeBytes: file.size,
         sha256: crypto.createHash('sha256').update(file.buffer).digest('hex'),
+        sourceFormat: 'file',
         uploadedBy: user._id,
       });
     }
@@ -127,6 +128,31 @@ export async function open(complaintId, attachmentId, user, permissions) {
   }
 }
 
+/** Read a permission-checked attachment as Base64 + Data URI. */
+export async function openAsBase64(complaintId, attachmentId, user, permissions) {
+  const { attachment, stream } = await open(complaintId, attachmentId, user, permissions);
+  const chunks = [];
+  for await (const chunk of stream) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  const buf = Buffer.concat(chunks);
+  const base64 = buf.toString('base64');
+  return {
+    _id: attachment._id,
+    complaint: attachment.complaint,
+    stage: attachment.stage,
+    originalName: attachment.originalName,
+    mimeType: attachment.mimeType,
+    sizeBytes: attachment.sizeBytes,
+    sha256: attachment.sha256,
+    source: attachment.source,
+    sourceFormat: attachment.sourceFormat || 'file',
+    sourceUrl: attachment.sourceUrl || null,
+    base64,
+    dataUri: `data:${attachment.mimeType};base64,${base64}`,
+  };
+}
+
 /**
  * Store files that arrive without a signed-in user (WhatsApp). Same type
  * checks as uploads; invalid files are skipped and reported, never fatal.
@@ -154,6 +180,8 @@ export async function storeSystemAttachments(complaint, files, source) {
         sizeBytes: file.size,
         sha256: crypto.createHash('sha256').update(file.buffer).digest('hex'),
         source,
+        sourceFormat: file.sourceFormat || (file.sourceUrl ? 'url' : 'file'),
+        sourceUrl: file.sourceUrl ? String(file.sourceUrl).slice(0, 2048) : undefined,
       });
       stored += 1;
     } catch (err) {

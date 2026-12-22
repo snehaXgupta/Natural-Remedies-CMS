@@ -104,10 +104,14 @@ async function processIncomingMedia(complaint, data) {
       let buffer = null;
       let headerMime = null;
       let originalName = `whatsapp_attachment_${index}`;
+      let sourceFormat = null;
+      let sourceUrl = null;
 
       if (typeof item === 'string') {
         if (item.startsWith('http://') || item.startsWith('https://')) {
           // Download directly from public or presigned URL
+          sourceFormat = 'url';
+          sourceUrl = item;
           const res = await fetch(item, {
             signal: AbortSignal.timeout(20_000),
             headers: {
@@ -123,10 +127,11 @@ async function processIncomingMedia(complaint, data) {
               if (base && base.includes('.')) originalName = base;
             } catch {}
           } else {
-            logger.warn({ status: res.status, url: item }, 'Could not download WhatsApp media URL');
+            logger.warn({ status: res.status, url: item, complaintNumber: complaint.complaintNumber }, 'Could not download WhatsApp media URL');
           }
         } else if (item.startsWith('data:')) {
           // Data URI base64
+          sourceFormat = 'base64';
           const matches = item.match(/^data:([a-zA-Z0-9\/+-]+);base64,(.+)$/s);
           if (matches) {
             headerMime = matches[1];
@@ -139,18 +144,24 @@ async function processIncomingMedia(complaint, data) {
           }
         } else if (item.length > 50 && /^[A-Za-z0-9+/=\r\n]+$/.test(item.slice(0, 100))) {
           // Raw base64 string
+          sourceFormat = 'base64';
           buffer = Buffer.from(item, 'base64');
         }
       } else if (typeof item === 'object' && item !== null) {
         const url = item.url || item.link || item.mediaUrl;
         const b64 = item.base64 || item.data || item.content;
         if (url && (url.startsWith('http://') || url.startsWith('https://'))) {
+          sourceFormat = 'url';
+          sourceUrl = url;
           const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
           if (res.ok) {
             headerMime = res.headers.get('content-type');
             buffer = Buffer.from(await res.arrayBuffer());
+          } else {
+            logger.warn({ status: res.status, url, complaintNumber: complaint.complaintNumber }, 'Could not download WhatsApp media object URL');
           }
         } else if (b64) {
+          sourceFormat = 'base64';
           const cleanB64 = typeof b64 === 'string' ? b64.replace(/^data:[^;]+;base64,/, '') : '';
           buffer = Buffer.from(cleanB64, 'base64');
           headerMime = item.mime || item.mimetype || item.contentType;
@@ -172,15 +183,30 @@ async function processIncomingMedia(complaint, data) {
         }
       }
 
+      logger.info(
+        {
+          complaintId: complaint._id,
+          complaintNumber: complaint.complaintNumber,
+          sourceFormat: sourceFormat || 'file',
+          sourceUrl: sourceUrl || undefined,
+          originalName,
+          mimetype: detected.mimetype,
+          sizeBytes: buffer.length,
+        },
+        'Processed incoming WhatsApp media item',
+      );
+
       files.push({
         originalname: originalName,
         mimetype: detected.mimetype,
         buffer,
         size: buffer.length,
+        sourceFormat: sourceFormat || 'file',
+        sourceUrl,
       });
       index++;
     } catch (itemErr) {
-      logger.warn({ err: itemErr }, 'Failed to parse individual WhatsApp media item');
+      logger.warn({ err: itemErr, complaintNumber: complaint.complaintNumber }, 'Failed to parse individual WhatsApp media item');
     }
   }
 

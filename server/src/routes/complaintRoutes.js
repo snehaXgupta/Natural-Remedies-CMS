@@ -47,6 +47,7 @@ r.post(
   c.uploadAttachments,
 );
 r.get('/:id/attachments/:attachmentId/download', canView, validate({ params: attachmentParams }), c.downloadAttachment);
+r.get('/:id/attachments/:attachmentId/base64', canView, validate({ params: attachmentParams }), c.downloadAttachmentBase64);
 
 // D1 acknowledgement (Phase 4)
 r.get('/:id/acknowledgement-preview', canView, validate({ params: idParams }), n.acknowledgementPreview);

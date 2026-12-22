@@ -47,6 +47,7 @@ export const complaintApi = {
   },
   downloadUrl: (id, attachmentId, inline = false) =>
     `${api.defaults.baseURL}/complaints/${id}/attachments/${attachmentId}/download${inline ? '?inline=1' : ''}`,
+  attachmentBase64: (id, attachmentId) => data(api.get(`/complaints/${id}/attachments/${attachmentId}/base64`)),
   dashboard: () => data(api.get('/dashboard/summary')),
   acknowledgementPreview: (id) => data(api.get(`/complaints/${id}/acknowledgement-preview`)),
   acknowledge: (id, body) => data(api.post(`/complaints/${id}/acknowledge`, body)),

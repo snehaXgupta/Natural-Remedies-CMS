@@ -46,6 +46,9 @@ export async function uploadAttachments(req, res) {
 }
 
 export async function downloadAttachment(req, res) {
+  if (req.query.format === 'base64') {
+    return ok(res, await attachments.openAsBase64(req.params.id, req.params.attachmentId, req.user, req.permissions));
+  }
   const { attachment, stream } = await attachments.open(req.params.id, req.params.attachmentId, req.user, req.permissions);
   const inline = req.query.inline === '1' && /^(image\/|application\/pdf$)/.test(attachment.mimeType);
   res.set({
@@ -58,4 +61,8 @@ export async function downloadAttachment(req, res) {
   });
   stream.on('error', () => res.destroy());
   stream.pipe(res);
+}
+
+export async function downloadAttachmentBase64(req, res) {
+  return ok(res, await attachments.openAsBase64(req.params.id, req.params.attachmentId, req.user, req.permissions));
 }

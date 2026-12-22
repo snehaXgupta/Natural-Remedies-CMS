@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect } from 'react';
-import { Upload, FileText, Image as ImageIcon, Download, Eye, X, Loader2 } from 'lucide-react';
+import { Upload, FileText, Image as ImageIcon, Download, Eye, X, Loader2, Copy } from 'lucide-react';
 import { complaintApi } from '../../api/endpoints.js';
 import { api, readError } from '../../api/client.js';
 import { useAsync } from '../../lib/useAsync.js';
@@ -40,7 +40,20 @@ function FilePreviewModal({ complaintId, file, onClose }) {
         setLoading(false);
       });
 
-    return () => {
+    const handleCopyBase64 = async (file) => {
+    try {
+      setCopyingB64Id(file._id);
+      const res = await complaintApi.attachmentBase64(complaint._id, file._id);
+      await navigator.clipboard.writeText(res.dataUri);
+      notify(`Copied Base64 data URI for ${file.originalName}.`);
+    } catch (err) {
+      notify('Unable to load Base64: ' + readError(err).message, 'bad');
+    } finally {
+      setCopyingB64Id(null);
+    }
+  };
+
+  return () => {
       active = false;
       if (url) URL.revokeObjectURL(url);
     };
@@ -48,6 +61,19 @@ function FilePreviewModal({ complaintId, file, onClose }) {
 
   const isImage = file.mimeType.startsWith('image/');
   const isPdf = file.mimeType === 'application/pdf';
+
+  const handleCopyBase64 = async (file) => {
+    try {
+      setCopyingB64Id(file._id);
+      const res = await complaintApi.attachmentBase64(complaint._id, file._id);
+      await navigator.clipboard.writeText(res.dataUri);
+      notify(`Copied Base64 data URI for ${file.originalName}.`);
+    } catch (err) {
+      notify('Unable to load Base64: ' + readError(err).message, 'bad');
+    } finally {
+      setCopyingB64Id(null);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs animate-in fade-in duration-150">
@@ -60,7 +86,13 @@ function FilePreviewModal({ complaintId, file, onClose }) {
             </h3>
             <p className="text-xs text-slate-500">
               {formatBytes(file.sizeBytes)} • {file.mimeType} • Stage: {file.stage || 'SYNCED'}
+              {file.source === 'whatsapp' && file.sourceFormat ? ` • WhatsApp (${file.sourceFormat.toUpperCase()})` : ''}
             </p>
+            {file.sourceUrl && (
+              <p className="text-[11px] text-slate-400 truncate" title={file.sourceUrl}>
+                Source URL: {file.sourceUrl}
+              </p>
+            )}
           </div>
           <div className="flex items-center gap-2">
             {blobUrl && (
@@ -132,6 +164,7 @@ export function FilesTab({ complaint, canUpload, onChange }) {
   const [dragging, setDragging] = useState(false);
   const [previewFile, setPreviewFile] = useState(null);
   const [downloadingId, setDownloadingId] = useState(null);
+  const [copyingB64Id, setCopyingB64Id] = useState(null);
   const closed = complaint.status === 'CLOSED';
 
   const send = async (list) => {
@@ -171,6 +204,19 @@ export function FilesTab({ complaint, canUpload, onChange }) {
       notify('Unable to download file: ' + readError(err).message, 'bad');
     } finally {
       setDownloadingId(null);
+    }
+  };
+
+  const handleCopyBase64 = async (file) => {
+    try {
+      setCopyingB64Id(file._id);
+      const res = await complaintApi.attachmentBase64(complaint._id, file._id);
+      await navigator.clipboard.writeText(res.dataUri);
+      notify(`Copied Base64 data URI for ${file.originalName}.`);
+    } catch (err) {
+      notify('Unable to load Base64: ' + readError(err).message, 'bad');
+    } finally {
+      setCopyingB64Id(null);
     }
   };
 
@@ -226,7 +272,20 @@ export function FilesTab({ complaint, canUpload, onChange }) {
             const Icon = f.mimeType.startsWith('image/') ? ImageIcon : FileText;
             const viewable = /^(image\/|application\/pdf$)/.test(f.mimeType);
             const isDownloading = downloadingId === f._id;
-            return (
+            const handleCopyBase64 = async (file) => {
+    try {
+      setCopyingB64Id(file._id);
+      const res = await complaintApi.attachmentBase64(complaint._id, file._id);
+      await navigator.clipboard.writeText(res.dataUri);
+      notify(`Copied Base64 data URI for ${file.originalName}.`);
+    } catch (err) {
+      notify('Unable to load Base64: ' + readError(err).message, 'bad');
+    } finally {
+      setCopyingB64Id(null);
+    }
+  };
+
+  return (
               <li key={f._id} className="flex flex-wrap items-center gap-3 px-3.5 py-2.5 hover:bg-slate-50/70 transition-colors">
                 <div
                   onClick={() => viewable && setPreviewFile(f)}
@@ -248,8 +307,17 @@ export function FilesTab({ complaint, canUpload, onChange }) {
                     <span className="block truncate font-medium text-xs text-slate-800">{f.originalName}</span>
                   )}
                   <span className="text-[11px] text-slate-500">
-                    {formatBytes(f.sizeBytes)}, {f.source === 'whatsapp' ? 'from WhatsApp' : `by ${f.uploadedBy?.name || 'unknown'}`}, {formatDateTime(f.createdAt)}
+                    {formatBytes(f.sizeBytes)},{' '}
+                    {f.source === 'whatsapp'
+                      ? `from WhatsApp${f.sourceFormat && f.sourceFormat !== 'file' ? ` (${f.sourceFormat.toUpperCase()})` : ''}`
+                      : `by ${f.uploadedBy?.name || 'unknown'}`}
+                    , {formatDateTime(f.createdAt)}
                   </span>
+                  {f.sourceUrl && (
+                    <span className="block truncate text-[11px] text-slate-400" title={f.sourceUrl}>
+                      URL: {f.sourceUrl}
+                    </span>
+                  )}
                 </div>
                 <Badge>{f.stage === 'SYNCED' ? 'General' : f.stage}</Badge>
                 {viewable && (
@@ -262,6 +330,15 @@ export function FilesTab({ complaint, canUpload, onChange }) {
                     <Eye className="h-4 w-4" />
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => handleCopyBase64(f)}
+                  disabled={copyingB64Id === f._id}
+                  className="rounded p-1.5 text-slate-500 hover:bg-slate-200/60 hover:text-slate-800 transition-colors cursor-pointer disabled:opacity-50"
+                  title={`Copy Base64 for ${f.originalName}`}
+                >
+                  {copyingB64Id === f._id ? <Loader2 className="h-4 w-4 animate-spin text-[#0176d3]" /> : <Copy className="h-4 w-4" />}
+                </button>
                 <button
                   type="button"
                   onClick={() => handleDownload(f)}
